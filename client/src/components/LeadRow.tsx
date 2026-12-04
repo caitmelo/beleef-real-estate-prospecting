@@ -53,12 +53,14 @@ export default function LeadRow({ lead, isNew, onChange }: { lead: Lead; isNew?:
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[15px] font-semibold leading-tight">{lead.canonicalAddress}</span>
             {isNew && <span className="rounded-full bg-black px-2 py-0.5 text-[10px] font-semibold tracking-wider text-white">NEW</span>}
+            {lead.addressLevel === "suburb" && <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium tracking-wider text-muted-foreground">STREET UNKNOWN</span>}
             {lead.demo && <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-medium tracking-wider text-muted-foreground">DEMO</span>}
           </div>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[13px] text-muted-foreground">
             <span className="text-black">{lead.signalType}</span>
-            <span>Posted {auDate(lead.publishedAt)} · {ago(lead.publishedAt)}</span>
-            <span>{listingLabel[lead.listingStatus]}</span>
+            <span>{lead.dateApprox ? `Found ${auDate(lead.publishedAt)} · exact post date unknown` : `Posted ${auDate(lead.publishedAt)} · ${ago(lead.publishedAt)}`}</span>
+            <span>{[...new Set(lead.sources.map((s) => s.source.replace(/^Web search · /, "")))].join(", ")}</span>
+            {lead.addressLevel !== "suburb" && <span>{listingLabel[lead.listingStatus]}</span>}
             {lead.sources.length > 1 && <span>{lead.sources.length} sources</span>}
           </div>
           <p className="mt-1.5 line-clamp-1 text-[13px] text-muted-foreground">“{lead.evidenceExcerpt}”</p>
@@ -123,8 +125,8 @@ export default function LeadRow({ lead, isNew, onChange }: { lead: Lead; isNew?:
             <div>
               <p className="eyebrow mb-2">Checks</p>
               <ul className="space-y-1 text-muted-foreground">
-                <li>Address via {lead.addressMethod}</li>
-                <li>{lead.listingNote ?? listingLabel[lead.listingStatus]}</li>
+                <li>{lead.addressLevel === "suburb" ? `Suburb from ${lead.addressMethod} — no street address in the post` : `Address via ${lead.addressMethod}`}</li>
+                {lead.addressLevel !== "suburb" && <li>{lead.listingNote ?? listingLabel[lead.listingStatus]}</li>}
                 <li>First seen {auDate(lead.firstSeenAt)}</li>
               </ul>
             </div>

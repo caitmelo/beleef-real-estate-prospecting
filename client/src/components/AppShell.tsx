@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 
 const NAV = [
-  { href: "/", label: "Today" },
+  { href: "/", label: "Search" },
   { href: "/leads", label: "All leads" },
-  { href: "/candidates", label: "Needs address" },
+  { href: "/candidates", label: "Held back" },
   { href: "/runs", label: "History" },
   { href: "/settings", label: "Settings" },
 ];

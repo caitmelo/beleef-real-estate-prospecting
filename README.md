@@ -4,26 +4,30 @@ BELeEF is a real-estate intelligence project intended to help agents discover ti
 
 The project also includes a homeowner-facing Neighbourhood Intelligence dashboard, designed as a useful local-information touchpoint for the BELeEF app. Homeowners see **Garage Sale**, never internal labels such as “Off-Market Lead”.
 
-> **Status:** the agent-facing **daily lead system** is now working (scheduler, qualification rules, dashboard, CSV, email). It ships with a demo source so you can test with no keys; connect real sources to get real leads. The homeowner Neighbourhood dashboard at `/neighbourhood` is still the historical June 2026 prototype.
+> **Status:** the agent-facing **suburb lead search** is working (live sources, qualification rules, daily 12 pm pull, CSV, email). It runs on demo data until you add a Serper key and/or Apify token. The homeowner Neighbourhood dashboard at `/neighbourhood` is still the historical June 2026 prototype.
 
-## Daily lead system
+## Suburb lead search
 
-Every day at **12:00 pm Sydney time** (configurable) the server pulls posts from your sources, keeps only address-confirmed Greater Sydney seller signals from the last 14 days, scores them and gives you a ranked list — on the dashboard, as a CSV, and optionally by email.
+Type one or more suburbs (tick **Include surrounding suburbs** to widen by 1–10 km), press **Find leads**, and the app searches live sources for anyone in that area who is selling, moving, or about to — then pulls the same area again automatically every day at **12:00 pm Sydney time**.
 
 ```text
-Sources (demo · RSS/Atom feeds · webhook · manual paste)
-  → skip anything already seen (original post date is kept)
-  → seller keywords (deceased estate, downsizing, estate sale, moving, everything must go, garage sale)
-  → 14-day freshness by ORIGINAL post date (missing/future dates held back)
-  → street address + suburb + postcode (built-in Sydney suburb table, optional OpenStreetMap lookup)
-  → Greater Sydney postcode check
-  → one record per property (multiple posts merge)
-  → "already listed?" check (Domain API, optional — otherwise shown as unchecked)
-  → transparent score → Hot ≥ 65 · Warm 45–64 · Watch < 45
-  → today's list · CSV (DD/MM/YYYY) · email digest
+Your suburbs (+ surrounding suburbs within N km)
+  → live sources, per suburb:
+      Google search via Serper  — public Gumtree ads, Facebook posts/groups/events, GarageSaleFinder, Reddit…
+      Gumtree via Apify          — seller phrases × each suburb
+      Facebook groups via Apify  — recent posts from the public local groups you list
+      Facebook Marketplace via Apify
+      + RSS feeds, webhook (Zapier/Make), manual paste, demo data
+  → seller signals: selling privately / "no agents", asking for an agent or appraisal,
+    preparing to sell, deceased estate, downsizing / aged care, estate sale, moving, garage sale
+  → drops agency marketing ("just listed", open homes) and flags likely renters
+  → freshness (default 14 days, by original post date)
+  → in your area? street address → one record per property; suburb only → kept as a suburb-level lead
+  → "already listed?" check (Domain API, optional) → Hot / Warm / Watch score with reasons
+  → results page · CSV · email digest
 ```
 
-Posts that can't qualify (no street address, outside Sydney, no post date) land in **Needs address**, so nothing is silently lost.
+Nothing in the area is silently dropped: posts with no clear location or from outside the area go to **Held back**.
 
 ### Try it in 2 minutes
 
@@ -38,12 +42,13 @@ pnpm install
 pnpm dev
 ```
 
-Open http://localhost:3000 and press **Run now**. The **demo source** is on by default, so you'll get a sample list straight away (DEMO badge, invented street names). Then:
+Open http://localhost:3000, type a suburb, press **Find leads**. With no keys you'll see **demo** results (DEMO badge, invented street names) so you can try the workflow. To get live leads:
 
-1. **Settings → Add a post** — paste a real post you've seen (e.g. from a Facebook group you're in) and press *Add & pull now*.
-2. **Settings → RSS / Atom feeds** — add any feed you're allowed to read.
-3. **Settings → Daily pull** — change the time (default 12:00 Australia/Sydney).
-4. Switch the demo feed off and press *Remove existing demo leads* once real sources are flowing.
+1. Get a free key at **serper.dev** (2,500 free searches, no card) and put it in `.env` as `SERPER_API_KEY=…` (copy `.env.example` to `.env`). Restart `pnpm dev`. That alone turns on live Google search across Gumtree, Facebook, GarageSaleFinder and more.
+2. Optional, for deeper coverage: create an **apify.com** account, put your token in `.env` as `APIFY_TOKEN=…`, then in **Settings → Live sources** switch on Gumtree, Facebook groups (paste your local public group URLs) and/or Marketplace.
+3. **Settings → Other sources** — turn the demo off and press *Remove existing demo leads*.
+
+The first start downloads the NSW suburb list (~5,000 suburbs with map positions) used for the suburb picker and the surrounding-suburbs radius.
 
 ```bash
 pnpm run-now   # one pull from the terminal, prints the list
@@ -60,23 +65,27 @@ The timer lives inside the server, so the app has to be running at pull time.
 - **Always on:** deploy `pnpm build && pnpm start` to any Node host with a persistent disk (Render, Railway, Fly.io, a small VPS). Set `HOST=0.0.0.0`, `APP_PASSWORD`, and `DATA_DIR` on the persistent volume.
 - **External scheduler instead:** run `pnpm run-now` from cron or Windows Task Scheduler.
 
-### Optional connections (`.env` — copy `.env.example`)
+### Live sources and what they cost
+
+| Source | Key (`.env`) | What it reaches | Cost |
+| --- | --- | --- | --- |
+| Google search via Serper | `SERPER_API_KEY` | Anything Google has indexed in the last 14 days: public Gumtree ads, public Facebook posts, groups, events and Marketplace pages, GarageSaleFinder, Reddit… | 2 searches per suburb per pull. 2,500 free, then roughly US$1 per 1,000 |
+| Gumtree via Apify | `APIFY_TOKEN` | Gumtree AU ads matching seller phrases + suburb | Pay per result (a few US$ per 1,000 ads, depending on the actor) |
+| Facebook groups via Apify | `APIFY_TOKEN` | Recent posts in **public** local groups you list | Pay per result |
+| Facebook Marketplace via Apify | `APIFY_TOKEN` | Marketplace search results | Pay per result |
+
+**Limits to know:** private Facebook groups and anything behind a login can't be reached — for those, paste posts in via *Add a post* or the webhook. Apify actors are third-party scrapers of public pages run under your account; the actor ID and input are editable in Settings in case an actor changes. Check each site's terms and the Privacy Act / Spam Act before contacting anyone.
+
+### Other options (`.env`)
 
 | Variable | What it switches on |
 | --- | --- |
-| `SMTP_URL`, `SMTP_FROM` | Email the list after every pull (Settings → Email the list) |
-| `DOMAIN_API_KEY` | "Already listed for sale?" check via Domain's API — listed properties drop to *Watch*. Confirm your Domain plan covers listing search. |
-| `INGEST_TOKEN` | `POST /api/ingest` webhook so Zapier / Make / Apify can push posts in |
+| `SMTP_URL`, `SMTP_FROM` | Email the list after every pull |
+| `DOMAIN_API_KEY` | "Already listed for sale?" check via Domain's API — listed properties drop to *Watch* |
+| `INGEST_TOKEN` | `POST /api/ingest` webhook so Zapier / Make / your own automations can push posts in |
 | `APP_PASSWORD` | Password prompt for the whole app — set this before storing real leads |
 
-### Where real leads come from
-
-The system doesn't scrape sites behind logins. Routes in:
-- **Facebook groups you belong to:** paste posts via *Add a post*, or have an automation you're authorised to run (Zapier/Make flow, an Apify actor under your own account) post to the webhook.
-- **RSS/Atom feeds:** community noticeboards, council event feeds, newsletter feeds.
-- **Anything with an export:** send JSON `{ "text", "url", "publishedAt", "source" }` to the webhook.
-
-Lead data is stored in `data/store.json` on the machine running the app (git-ignored).
+Lead data and the suburb list are stored in `data/` on the machine running the app (git-ignored). Suburb data: community-maintained Australian postcode list by Matthew Proctor (github.com/matthewproctor/australianpostcodes), downloaded at first run, not redistributed here.
 
 ## Included
 
@@ -106,7 +115,7 @@ The GitHub connection used for this release cannot write workflow files. To enab
 
 Done in the daily lead system: freshness enforcement, address/Sydney gates, dedupe, listing cross-check hook, transparent triage, scheduled refresh, CSV export, optional password. Still open:
 
-- Connect real, authorised sources (feeds, webhook automations) and retire the demo source.
+- Validate the Serper queries and Apify actors against live results with real keys and tune keywords.
 - Confirm Domain API plan/endpoint for listing search; validate against live responses.
 - Proper multi-user accounts and agent/suburb routing (currently one shared password).
 - Database-backed storage if volume grows beyond a single JSON file; Sheets/CRM export.

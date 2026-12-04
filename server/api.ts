@@ -6,6 +6,9 @@ import { isRunning, localDate, runPipeline } from "./pipeline";
 import { catchUp, nextRunAt, schedule } from "./scheduler";
 import { auDate, leadsToCsv, sendDigest, smtpConfigured } from "./notify";
 import { domainConfigured } from "./integrations";
+import { serperConfigured } from "./sources/search";
+import { apifyConfigured, APIFY_PRESETS, fillTemplate } from "./sources/apify";
+import { ensureSuburbs, expandArea, searchSuburbs, suburbsReady } from "./suburbs";
 import { PRIORITY_RANK } from "./rules/scoring";
 
 export const api = express.Router();
@@ -19,11 +22,39 @@ function status(): Status {
     lastRun: db.runs[0] ?? null,
     running: isRunning(),
     inboxCount: db.inbox.length,
-    integrations: { email: smtpConfigured(), domain: domainConfigured(), ingestToken: Boolean(process.env.INGEST_TOKEN) },
+    integrations: {
+      email: smtpConfigured(),
+      domain: domainConfigured(),
+      ingestToken: Boolean(process.env.INGEST_TOKEN),
+      serper: serperConfigured(),
+      apify: apifyConfigured(),
+    },
+    suburbs: suburbsReady(),
+    areaSuburbs: expandArea(db.settings.area.suburbs, db.settings.area.includeSurrounding, db.settings.area.radiusKm).map((x) => ({
+      name: x.suburb.name,
+      postcode: x.suburb.postcode,
+      distanceKm: x.distanceKm,
+      selected: x.selected,
+    })),
   };
 }
 
-api.get("/status", (_req, res) => res.json(status()));
+api.get("/status", async (_req, res) => {
+  await ensureSuburbs();
+  res.json(status());
+});
+
+api.get("/suburbs", async (req, res) => {
+  await ensureSuburbs();
+  res.json(searchSuburbs(String(req.query.q ?? "")));
+});
+
+/** Preview which suburbs an area covers before saving it. */
+api.post("/area-preview", async (req, res) => {
+  await ensureSuburbs();
+  const { suburbs, includeSurrounding, radiusKm } = req.body as Settings["area"];
+  res.json(expandArea(suburbs ?? [], Boolean(includeSurrounding), Number(radiusKm) || 3).map((x) => ({ name: x.suburb.name, postcode: x.suburb.postcode, distanceKm: x.distanceKm, selected: x.selected })));
+});
 
 /** The day's list: leads from a run (latest by default), in ranked order. */
 function listFor(runId?: string) {
@@ -94,6 +125,16 @@ function validSettings(s: Settings): string | null {
   }
   if (!(s.freshnessDays >= 1 && s.freshnessDays <= 60)) return "Freshness window must be 1–60 days";
   for (const f of s.sources?.feeds ?? []) if (!/^https?:\/\//.test(f.url)) return `Feed "${f.name}" needs an http(s) URL`;
+  for (const k of ["gumtree", "facebookGroups", "facebookMarketplace"] as const) {
+    const tpl = s.sources?.[k]?.inputTemplate;
+    if (tpl) {
+      try {
+        fillTemplate(tpl, { queries: [], queriesWithSuburb: [], groupUrls: [], marketplaceUrls: [], days: 14, max: 10 });
+      } catch {
+        return `The ${k} input template isn't valid JSON`;
+      }
+    }
+  }
   return null;
 }
 
@@ -102,11 +143,31 @@ api.put("/settings", (req, res) => {
   const next = req.body as Settings;
   const err = validSettings(next);
   if (err) return res.status(400).json({ error: err });
+  const apifyCfg = (c: Settings["sources"]["gumtree"] | undefined, preset: Settings["sources"]["gumtree"]) => ({
+    enabled: Boolean(c?.enabled),
+    actorId: (c?.actorId || preset.actorId).trim(),
+    inputTemplate: c?.inputTemplate?.trim() || preset.inputTemplate,
+  });
   db.settings = {
+    area: {
+      suburbs: (next.area?.suburbs ?? []).slice(0, 30).map((x) => ({ name: x.name, postcode: x.postcode, lat: Number(x.lat) || 0, lng: Number(x.lng) || 0, lga: x.lga })),
+      includeSurrounding: Boolean(next.area?.includeSurrounding),
+      radiusKm: Math.min(20, Math.max(1, Number(next.area?.radiusKm) || 3)),
+    },
     schedule: { ...next.schedule },
     freshnessDays: Math.round(next.freshnessDays),
     sources: {
       demo: { enabled: Boolean(next.sources.demo.enabled) },
+      webSearch: {
+        enabled: Boolean(next.sources.webSearch?.enabled),
+        maxQueriesPerRun: Math.min(500, Math.max(2, Math.round(Number(next.sources.webSearch?.maxQueriesPerRun) || 60))),
+      },
+      gumtree: apifyCfg(next.sources.gumtree, APIFY_PRESETS.gumtree),
+      facebookGroups: {
+        ...apifyCfg(next.sources.facebookGroups, APIFY_PRESETS.facebookGroups),
+        groupUrls: (next.sources.facebookGroups?.groupUrls ?? []).map((u) => u.trim()).filter((u) => /^https:\/\/(www\.|m\.)?facebook\.com\/groups\//.test(u)),
+      },
+      facebookMarketplace: apifyCfg(next.sources.facebookMarketplace, APIFY_PRESETS.facebookMarketplace),
       feeds: next.sources.feeds.map((f) => ({ id: f.id || nanoid(8), name: f.name.trim() || "Feed", url: f.url.trim(), enabled: Boolean(f.enabled) })),
     },
     geocoder: { enabled: Boolean(next.geocoder.enabled) },

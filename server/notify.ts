@@ -59,10 +59,10 @@ const csvCell = (v: unknown) => {
 };
 
 export function leadsToCsv(list: Lead[], newIds: string[] = []): string {
-  const header = ["Priority", "Score", "Address", "Suburb", "Postcode", "Signal", "Keywords", "Posted (DD/MM/YYYY)", "New today", "Listing check", "Status", "Sources", "Source link", "Evidence", "Why this score", "Notes", "Demo"];
+  const header = ["Priority", "Score", "Address", "Address level", "Suburb", "Postcode", "Signal", "Keywords", "Posted (DD/MM/YYYY)", "New today", "Listing check", "Status", "Sources", "Source link", "Evidence", "Why this score", "Notes", "Demo"];
   const rows = list.map((l) => [
-    l.priority.toUpperCase(), l.score, l.canonicalAddress, l.suburb, l.postcode, l.signalType, l.matchedKeywords.join("; "),
-    auDate(l.publishedAt), newIds.includes(l.id) ? "Yes" : "", l.listingStatus.replace("_", " "), l.status,
+    l.priority.toUpperCase(), l.score, l.canonicalAddress, l.addressLevel === "suburb" ? "Suburb only" : "Street", l.suburb, l.postcode, l.signalType, l.matchedKeywords.join("; "),
+    l.dateApprox ? `~${auDate(l.publishedAt)} (found)` : auDate(l.publishedAt), newIds.includes(l.id) ? "Yes" : "", l.listingStatus.replace("_", " "), l.status,
     [...new Set(l.sources.map((s) => s.source))].join("; "), l.sources.find((s) => s.sourceUrl)?.sourceUrl ?? "",
     l.evidenceExcerpt, l.priorityReasons.join("; "), l.notes, l.demo ? "Yes" : "",
   ]);

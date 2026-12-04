@@ -122,7 +122,87 @@ export default function Settings() {
         </label>
       </Section>
 
-      <Section eyebrow="Sources" title="Where leads come from" sub="Only connect sources you're allowed to read. Every post goes through the same address, Sydney and freshness checks.">
+      <Section
+        eyebrow="Live sources"
+        title="Gumtree, Facebook & the web"
+        sub={<>Keys go in the <code>.env</code> file next to the app, then restart it. Each pull searches every suburb in your area.</>}
+      >
+        <div className="rounded-xl border border-border bg-white p-4 text-sm">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <span>
+              <span className="block font-medium">Google search — Gumtree, Facebook, GarageSaleFinder &amp; more</span>
+              <span className="text-xs text-muted-foreground">
+                Via Serper (serper.dev, 2,500 free searches to start). Uses 2 searches per suburb per pull. Add <code>SERPER_API_KEY</code>.
+              </span>
+            </span>
+            <Badge ok={integ.serper}>{integ.serper ? "Connected" : "Not connected"}</Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="accent-black" checked={s.sources.webSearch.enabled} onChange={(e) => set((d) => { d.sources.webSearch.enabled = e.target.checked; })} /> On
+            </label>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              Max searches per pull
+              <input type="number" min={2} max={500} className="field !w-24 !py-1" value={s.sources.webSearch.maxQueriesPerRun} onChange={(e) => set((d) => { d.sources.webSearch.maxQueriesPerRun = Number(e.target.value); })} />
+            </label>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-white p-4 text-sm">
+          <div className="mb-1 flex items-center justify-between gap-3">
+            <span>
+              <span className="block font-medium">Apify — direct Gumtree &amp; Facebook collection</span>
+              <span className="text-xs text-muted-foreground">
+                Runs scrapers from apify.com under your own account (pay per result). Add <code>APIFY_TOKEN</code>. These read public pages only —
+                check each site's terms before switching them on.
+              </span>
+            </span>
+            <Badge ok={integ.apify}>{integ.apify ? "Connected" : "Not connected"}</Badge>
+          </div>
+          <div className="mt-3 space-y-3">
+            {(([
+              ["gumtree", "Gumtree listings", "Searches Gumtree AU for seller phrases + each suburb (moving sale, deceased estate, house for sale by owner…)."],
+              ["facebookGroups", "Facebook groups (public)", "Reads recent posts from the local public groups you list below."],
+              ["facebookMarketplace", "Facebook Marketplace", "Searches Sydney Marketplace for moving / garage / estate sales."],
+            ]) as const).map(([key, label, hint]) => (
+              <details key={key} className="rounded-lg border border-border px-3 py-2">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
+                  <span>
+                    <span className="font-medium">{label}</span>
+                    <span className="block text-xs text-muted-foreground">{hint}</span>
+                  </span>
+                  <label className="flex items-center gap-2 text-sm" onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" className="accent-black" checked={s.sources[key].enabled} onChange={(e) => set((d) => { d.sources[key].enabled = e.target.checked; })} /> On
+                  </label>
+                </summary>
+                <div className="mt-3 space-y-2">
+                  {key === "facebookGroups" && (
+                    <label className="block text-xs text-muted-foreground">
+                      Local group URLs (one per line)
+                      <textarea
+                        className="field mt-1 min-h-[80px] font-mono text-[12px]"
+                        placeholder={"https://www.facebook.com/groups/hurstvillecommunity\nhttps://www.facebook.com/groups/…"}
+                        value={s.sources.facebookGroups.groupUrls.join("\n")}
+                        onChange={(e) => set((d) => { d.sources.facebookGroups.groupUrls = e.target.value.split("\n"); })}
+                      />
+                    </label>
+                  )}
+                  <label className="block text-xs text-muted-foreground">
+                    Apify actor
+                    <input className="field mt-1 font-mono text-[12px]" value={s.sources[key].actorId} onChange={(e) => set((d) => { d.sources[key].actorId = e.target.value; })} />
+                  </label>
+                  <label className="block text-xs text-muted-foreground">
+                    Actor input (advanced — placeholders are filled in each pull)
+                    <textarea className="field mt-1 min-h-[110px] font-mono text-[12px]" value={s.sources[key].inputTemplate} onChange={(e) => set((d) => { d.sources[key].inputTemplate = e.target.value; })} />
+                  </label>
+                </div>
+              </details>
+            ))}
+          </div>
+        </div>
+      </Section>
+
+      <Section eyebrow="Other sources" title="Feeds, webhook & demo" sub="Every post goes through the same keyword, area and freshness checks.">
         <Toggle
           on={s.sources.demo.enabled}
           onChange={(v) => set((d) => { d.sources.demo.enabled = v; })}

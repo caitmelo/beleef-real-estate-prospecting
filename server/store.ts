@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Candidate, Lead, RawSignal, Run, Settings } from "../shared/types";
+import { APIFY_PRESETS } from "./sources/apify";
 
 export interface DB {
   version: 1;
@@ -15,6 +16,7 @@ export interface DB {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  area: { suburbs: [], includeSurrounding: true, radiusKm: 3 },
   schedule: {
     enabled: true,
     time: "12:00",
@@ -24,6 +26,10 @@ export const DEFAULT_SETTINGS: Settings = {
   freshnessDays: 14,
   sources: {
     demo: { enabled: true },
+    webSearch: { enabled: true, maxQueriesPerRun: 60 },
+    gumtree: { ...APIFY_PRESETS.gumtree },
+    facebookGroups: { ...APIFY_PRESETS.facebookGroups, groupUrls: [] },
+    facebookMarketplace: { ...APIFY_PRESETS.facebookMarketplace },
     feeds: [],
   },
   geocoder: { enabled: false },
@@ -59,6 +65,7 @@ export function getDB(): DB {
         ...base.settings,
         ...parsed.settings,
         schedule: { ...base.settings.schedule, ...parsed.settings?.schedule },
+        area: { ...base.settings.area, ...parsed.settings?.area },
         sources: { ...base.settings.sources, ...parsed.settings?.sources },
         geocoder: { ...base.settings.geocoder, ...parsed.settings?.geocoder },
         email: { ...base.settings.email, ...parsed.settings?.email },
