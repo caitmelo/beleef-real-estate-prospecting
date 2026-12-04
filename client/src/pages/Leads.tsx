@@ -5,6 +5,7 @@ import type { Lead } from "@shared/prospecting";
 import {
   canonicalSuburb,
   leadsForSuburbs,
+  suburbFromQuery,
   suggestSuburbs,
 } from "@shared/suburbs";
 import { copy } from "./leadsCopy";
@@ -61,7 +62,9 @@ function printNote(text: string) {
 
 export default function Leads() {
   const [online, setOnline] = useState(false);
-  const [leads, setLeads] = useState<Lead[]>([]);
+  const [leads, setLeads] = useState<Lead[]>(() =>
+    buildDemoRun(new Date(), "startup", "preview").leads
+  );
   const [query, setQuery] = useState("");
   const [chips, setChips] = useState<string[]>([]);
   const [surrounding, setSurrounding] = useState(false);
@@ -76,36 +79,42 @@ export default function Leads() {
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      const live = await apiIsLive();
-      if (cancelled) return;
-      setOnline(live);
-      if (live) {
-        const latest = await fetch("/api/runs/latest");
-        if (latest.ok) {
-          const run = (await latest.json()) as { leads: Lead[] };
-          if (!cancelled) setLeads(run.leads ?? []);
-        } else if (!cancelled) {
-          setLeads(buildDemoRun(new Date(), "startup", "preview").leads);
-        }
-        const savedResponse = await fetch("/api/search");
-        if (savedResponse.ok) {
-          const saved = (await savedResponse.json()) as SavedSearch;
-          if (!cancelled && saved.suburbs.length > 0) {
+      try {
+        const live = await apiIsLive();
+        if (cancelled) return;
+        if (!live) {
+          const saved = readStored();
+          if (saved.suburbs.length > 0) {
             setChips(saved.suburbs);
             setSurrounding(saved.includeSurrounding);
             setActive(saved);
           }
+          return;
         }
-        return;
-      }
-      const preview = buildDemoRun(new Date(), "startup", "preview");
-      const saved = readStored();
-      if (cancelled) return;
-      setLeads(preview.leads);
-      if (saved.suburbs.length > 0) {
-        setChips(saved.suburbs);
-        setSurrounding(saved.includeSurrounding);
-        setActive(saved);
+        setOnline(true);
+        const latest = await fetch("/api/runs/latest");
+        const latestType = latest.headers.get("content-type") ?? "";
+        if (latest.ok && latestType.includes("json")) {
+          const run = (await latest.json()) as { leads?: Lead[] };
+          if (!cancelled && Array.isArray(run.leads) && run.leads.length > 0) {
+            setLeads(run.leads);
+          }
+        }
+        const savedResponse = await fetch("/api/search");
+        const savedType = savedResponse.headers.get("content-type") ?? "";
+        if (savedResponse.ok && savedType.includes("json")) {
+          const saved = (await savedResponse.json()) as SavedSearch;
+          if (!cancelled && Array.isArray(saved.suburbs) && saved.suburbs.length > 0) {
+            setChips(saved.suburbs);
+            setSurrounding(saved.includeSurrounding === true);
+            setActive({
+              suburbs: saved.suburbs,
+              includeSurrounding: saved.includeSurrounding === true,
+            });
+          }
+        }
+      } catch {
+        if (!cancelled) setOnline(false);
       }
     }
     void load();
@@ -142,9 +151,10 @@ export default function Leads() {
   }
 
   async function search() {
-    const typed = canonicalSuburb(query);
-    const suburbs = typed && !chips.includes(typed) ? [...chips, typed] : chips;
-    if (typed) addChip(typed);
+    const typed = suburbFromQuery(query);
+    const suburbs = typed && !chips.some(chip => chip.toLowerCase() === typed.toLowerCase())
+      ? [...chips, typed]
+      : [...chips];
     if (suburbs.length === 0) {
       setHint(copy.choose);
       return;
@@ -155,13 +165,20 @@ export default function Leads() {
     setQuery("");
     setHint("");
     setOpen(null);
-    if (online) {
-      await fetch("/api/search", {
+    if (!online) {
+      writeStored(saved);
+      return;
+    }
+    try {
+      const response = await fetch("/api/search", {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(saved),
       });
-    } else {
+      const type = response.headers.get("content-type") ?? "";
+      if (!response.ok || !type.includes("json")) writeStored(saved);
+    } catch {
+      setOnline(false);
       writeStored(saved);
     }
   }
@@ -222,29 +239,29 @@ export default function Leads() {
                 autoComplete="off"
                 className="w-full border border-foreground px-4 py-3 text-base outline-none"
               />
-              {suggestions.length > 0 ? (
-                <ul className="absolute z-10 mt-1 w-full border border-foreground bg-white">
-                  {suggestions.map(suburb => (
-                    <li key={suburb}>
-                      <button
-                        type="button"
-                        onClick={() => addChip(suburb)}
-                        className="block w-full px-4 py-3 text-left text-sm hover:bg-neutral-100"
-                      >
-                        {suburb}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
             </div>
             <button
               type="submit"
-              className="bg-foreground px-6 py-3 text-sm font-medium uppercase tracking-[0.14em] text-background"
+              className="relative z-20 bg-foreground px-6 py-3 text-sm font-medium uppercase tracking-[0.14em] text-background"
             >
               {copy.search}
             </button>
           </div>
+          {suggestions.length > 0 ? (
+            <ul className="mt-2 border border-foreground bg-white">
+              {suggestions.map(suburb => (
+                <li key={suburb}>
+                  <button
+                    type="button"
+                    onClick={() => addChip(suburb)}
+                    className="block w-full px-4 py-3 text-left text-sm hover:bg-neutral-100"
+                  >
+                    {suburb}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
 
           <label className="mt-4 flex items-center gap-3 text-sm">
             <input

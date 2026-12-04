@@ -143,6 +143,14 @@ export function canonicalSuburb(input: string): string | null {
   return SYDNEY_SUBURBS.find(suburb => suburb.toLowerCase() === query) ?? null;
 }
 
+/** Exact suburb, or the first suggestion, so Search works from typed text. */
+export function suburbFromQuery(query: string): string | null {
+  const exact = canonicalSuburb(query);
+  if (exact) return exact;
+  if (!query.trim()) return null;
+  return suggestSuburbs(query)[0] ?? null;
+}
+
 export function suggestSuburbs(query: string, limit = 8): string[] {
   const text = query.trim().toLowerCase();
   if (!text) return [];

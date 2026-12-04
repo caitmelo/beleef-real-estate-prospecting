@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildDemoRun } from "./demoRecords";
 import { callScript, letterboxNote } from "./outreach";
-import { expandSuburbs, leadsForSuburbs, suggestSuburbs } from "./suburbs";
+import { expandSuburbs, leadsForSuburbs, suburbFromQuery, suggestSuburbs } from "./suburbs";
 
 const dash = /[\u002D\u2010\u2011\u2012\u2013\u2014\u2015]/;
 const NOW = new Date("2026-12-04T01:00:00.000Z");
@@ -9,9 +9,11 @@ const NOW = new Date("2026-12-04T01:00:00.000Z");
 describe("suburb search", () => {
   const run = buildDemoRun(NOW, "startup", "run_search");
 
-  it("suggests suburbs as you type", () => {
+  it("suggests suburbs as you type and search can use the first match", () => {
     expect(suggestSuburbs("bond")).toContain("Bondi");
     expect(suggestSuburbs("bond")).toContain("Bondi Beach");
+    expect(suburbFromQuery("hur")).toBe("Hurstville");
+    expect(suburbFromQuery("Hurstville")).toBe("Hurstville");
   });
 
   it("adds neighbouring suburbs only when asked", () => {
