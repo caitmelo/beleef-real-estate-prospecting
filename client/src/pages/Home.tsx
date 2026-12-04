@@ -338,7 +338,7 @@ export default function Home() {
           <div className="flex items-center gap-3">
             <span
               className="text-xs font-bold tracking-[0.25em] text-foreground uppercase"
-              style={{ fontFamily: "DM Sans, sans-serif" }}
+              style={{ fontFamily: "Inter, sans-serif" }}
             >
               BELeEF
             </span>
@@ -372,7 +372,7 @@ export default function Home() {
           </div>
           <h1
             className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight uppercase leading-none"
-            style={{ fontFamily: "DM Sans, sans-serif" }}
+            style={{ fontFamily: "Inter, sans-serif" }}
           >
             105 Dora Street
           </h1>

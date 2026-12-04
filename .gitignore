@@ -136,3 +136,6 @@ exports/
 *.har
 client/public/__manus__/
 template.json
+
+# Local lead data (never commit)
+data/

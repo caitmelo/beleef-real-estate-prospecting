@@ -1,0 +1,61 @@
+// Common Greater Sydney suburbs → postcode, used to resolve a postcode when a
+// post gives "12 Smith St, Hurstville" without one. Not exhaustive: extend as
+// needed, or enable the geocoder in Settings for anything not listed here.
+export const SYDNEY_SUBURBS: Record<string, string> = {
+  // City & inner
+  "sydney": "2000", "haymarket": "2000", "the rocks": "2000", "surry hills": "2010", "darlinghurst": "2010",
+  "potts point": "2011", "elizabeth bay": "2011", "pyrmont": "2009", "ultimo": "2007", "glebe": "2037",
+  "annandale": "2038", "leichhardt": "2040", "balmain": "2041", "rozelle": "2039", "newtown": "2042",
+  "enmore": "2042", "erskineville": "2043", "marrickville": "2204", "redfern": "2016", "waterloo": "2017",
+  "alexandria": "2015", "zetland": "2017", "rosebery": "2018", "paddington": "2021", "camperdown": "2050",
+  "chippendale": "2008", "petersham": "2049", "stanmore": "2048", "lewisham": "2049", "dulwich hill": "2203",
+  "summer hill": "2130", "ashfield": "2131", "haberfield": "2045", "five dock": "2046", "drummoyne": "2047",
+  "concord": "2137", "burwood": "2134", "strathfield": "2135", "croydon": "2132", "homebush": "2140",
+  // Eastern suburbs
+  "bondi": "2026", "bondi beach": "2026", "bondi junction": "2022", "bronte": "2024", "coogee": "2034",
+  "randwick": "2031", "kensington": "2033", "kingsford": "2032", "maroubra": "2035", "matraville": "2036",
+  "clovelly": "2031", "waverley": "2024", "woollahra": "2025", "double bay": "2028", "rose bay": "2029",
+  "vaucluse": "2030", "dover heights": "2030", "mascot": "2020", "botany": "2019", "eastlakes": "2018",
+  // St George & south
+  "hurstville": "2220", "penshurst": "2222", "mortdale": "2223", "oatley": "2223", "beverly hills": "2209",
+  "kingsgrove": "2208", "bexley": "2207", "rockdale": "2216", "kogarah": "2217", "carlton": "2218",
+  "allawah": "2218", "blakehurst": "2221", "connells point": "2221", "sans souci": "2219", "ramsgate": "2217",
+  "brighton-le-sands": "2216", "arncliffe": "2205", "earlwood": "2206", "bardwell park": "2207",
+  "riverwood": "2210", "padstow": "2211", "revesby": "2212", "panania": "2213", "east hills": "2213",
+  "peakhurst": "2210", "lugarno": "2210", "narwee": "2209", "south hurstville": "2221", "kyle bay": "2221",
+  "bankstown": "2200", "punchbowl": "2196", "lakemba": "2195", "belmore": "2192", "campsie": "2194",
+  "canterbury": "2193", "hurlstone park": "2193", "yagoona": "2199", "greenacre": "2190", "chullora": "2190",
+  "milperra": "2214", "picnic point": "2213",
+  // Sutherland Shire
+  "sutherland": "2232", "cronulla": "2230", "caringbah": "2229", "miranda": "2228", "gymea": "2227",
+  "jannali": "2226", "como": "2226", "sylvania": "2224", "engadine": "2233", "menai": "2234",
+  "kirrawee": "2232", "kareela": "2232", "woolooware": "2230", "bundeena": "2230", "loftus": "2232",
+  "heathcote": "2233", "illawong": "2234", "bangor": "2234", "alfords point": "2234", "taren point": "2229",
+  // Inner west / west
+  "parramatta": "2150", "harris park": "2150", "westmead": "2145", "wentworthville": "2145",
+  "merrylands": "2160", "granville": "2142", "auburn": "2144", "lidcombe": "2141", "berala": "2141",
+  "rydalmere": "2116", "ermington": "2115", "dundas": "2117", "carlingford": "2118", "epping": "2121",
+  "eastwood": "2122", "ryde": "2112", "west ryde": "2114", "meadowbank": "2114", "gladesville": "2111",
+  "hunters hill": "2110", "putney": "2112", "north ryde": "2113", "macquarie park": "2113",
+  "toongabbie": "2146", "seven hills": "2147", "blacktown": "2148", "castle hill": "2154",
+  "baulkham hills": "2153", "bella vista": "2153", "kellyville": "2155", "rouse hill": "2155",
+  "north rocks": "2151", "northmead": "2152", "winston hills": "2153", "pendle hill": "2145",
+  "fairfield": "2165", "cabramatta": "2166", "liverpool": "2170", "casula": "2170", "moorebank": "2170",
+  "bossley park": "2176", "wetherill park": "2164", "smithfield": "2164", "guildford": "2161",
+  "penrith": "2750", "kingswood": "2747", "st marys": "2760", "emu plains": "2750", "glenmore park": "2745",
+  "mount druitt": "2770", "rooty hill": "2766", "quakers hill": "2763", "riverstone": "2765",
+  "schofields": "2762", "glenwood": "2768", "stanhope gardens": "2768", "parklea": "2768",
+  "campbelltown": "2560", "ingleburn": "2565", "minto": "2566", "leumeah": "2560", "narellan": "2567",
+  "camden": "2570", "oran park": "2570", "harrington park": "2567", "gregory hills": "2557",
+  // North shore & northern beaches
+  "north sydney": "2060", "neutral bay": "2089", "cremorne": "2090", "mosman": "2088", "kirribilli": "2061",
+  "crows nest": "2065", "st leonards": "2065", "lane cove": "2066", "chatswood": "2067", "willoughby": "2068",
+  "artarmon": "2064", "roseville": "2069", "lindfield": "2070", "killara": "2071", "gordon": "2072",
+  "pymble": "2073", "turramurra": "2074", "wahroonga": "2076", "hornsby": "2077", "pennant hills": "2120",
+  "beecroft": "2119", "cherrybrook": "2126", "west pennant hills": "2125", "thornleigh": "2120",
+  "st ives": "2075", "manly": "2095", "dee why": "2099", "brookvale": "2100", "collaroy": "2097",
+  "narrabeen": "2101", "mona vale": "2103", "newport": "2106", "avalon beach": "2107", "avalon": "2107",
+  "palm beach": "2108", "frenchs forest": "2086", "belrose": "2085", "forestville": "2087",
+  "balgowlah": "2093", "fairlight": "2094", "freshwater": "2096", "curl curl": "2096", "seaforth": "2092",
+  "cammeray": "2062", "northbridge": "2063", "greenwich": "2065",
+};
