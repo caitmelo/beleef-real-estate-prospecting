@@ -1,0 +1,20 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Prospect } from "../../drizzle/schema";
+import type { SourceRecord } from "./source";
+vi.mock("./repository", () => ({ cached: vi.fn(), cachePut: vi.fn(), recordsFor: vi.fn(), saveRecord: vi.fn(), updateRecord: vi.fn(), updateRun: vi.fn(), runsFor: vi.fn(), newRun: vi.fn() }));
+vi.mock("./address", () => ({ verifyAddress: vi.fn() }));
+vi.mock("./source", async original => ({ ...await original<typeof import("./source")>(), fetchPublicHtml: vi.fn() }));
+import * as repo from "./repository";
+import { verifyAddress } from "./address";
+import { fetchPublicHtml } from "./source";
+import { collect, preservePublication, processSourceRecord, sourceIndex, startCollection } from "./collector";
+const source = (): SourceRecord => ({ sourceKey: "gsf:1", source: "Test", sourceUrl: "https://www.garagesalefinder.net.au/view/1/test", title: "Test sale", description: "Test moving overseas sale", suburb: "Sydney", rawAddress: "", publishedAt: Date.now() - 60_000, publicationBasis: "source-timestamp", publicationEvidence: "Test evidence", eventAt: null, protectedAddress: true });
+beforeEach(() => { vi.clearAllMocks(); vi.mocked(repo.cached).mockResolvedValue(null); vi.mocked(repo.recordsFor).mockResolvedValue([]); vi.mocked(repo.runsFor).mockResolvedValue([]); });
+describe("bounded cached collector", () => {
+  it("returns a cached index without fetching it again", async () => { vi.mocked(repo.cached).mockResolvedValue([source()]); expect((await sourceIndex()).cached).toBe(true); expect(fetchPublicHtml).not.toHaveBeenCalled(); });
+  it("does not geocode protected addresses or pass parser-only fields to persistence", async () => { const row = await processSourceRecord({ ...source(), detailFetched: true }); expect(row.addressStatus).toBe("protected"); expect(verifyAddress).not.toHaveBeenCalled(); expect(row).not.toHaveProperty("protectedAddress"); expect(row).not.toHaveProperty("detailFetched"); });
+  it("preserves first original publication dates", () => { const old = Date.now() - 10 * 86_400_000; const existing = { publishedAt: old, publicationBasis: "source-timestamp", publicationEvidence: "Original" } as Prospect; expect(preservePublication(source(), existing)).toMatchObject({ publishedAt: old, publicationEvidence: "Original" }); });
+  it("retains a first-time detail failure as a candidate", async () => { vi.mocked(repo.cached).mockImplementation(async key => key === "gsf:index:50km" ? [source()] : null); vi.mocked(fetchPublicHtml).mockRejectedValue(new Error("Public source returned HTTP 403")); await collect(7, 42); expect(repo.saveRecord).toHaveBeenCalledWith(expect.objectContaining({ userId: 7, sourceKey: "gsf:1", addressStatus: "protected", addressReason: expect.stringContaining("candidate") })); expect(repo.updateRun).toHaveBeenLastCalledWith(42, expect.objectContaining({ state: "partial", processed: 1, errors: 1 })); });
+  it("skips cold details and geocoding", async () => { vi.mocked(repo.cached).mockResolvedValue([{ ...source(), publishedAt: Date.now() - 8 * 86_400_000 }]); await collect(7, 42); expect(fetchPublicHtml).not.toHaveBeenCalled(); expect(verifyAddress).not.toHaveBeenCalled(); });
+  it("returns one real run id for simultaneous scan requests, never zero", async () => { vi.mocked(repo.newRun).mockResolvedValue(123); vi.mocked(repo.cached).mockResolvedValue([]); const results = await Promise.all([startCollection(88), startCollection(88)]); expect(results.map(result => result.runId)).toEqual([123, 123]); expect(repo.newRun).toHaveBeenCalledTimes(1); expect(results[1].reused).toBe(true); });
+});

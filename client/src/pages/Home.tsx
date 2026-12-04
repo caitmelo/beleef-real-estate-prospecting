@@ -1,513 +1,90 @@
-/**
- * BELeEF Neighbourhood Intelligence Dashboard
- * Design: Clean White Intelligence — Swiss editorial meets property tech
- * Palette: Pure white bg, near-black text, urgency via contrast not colour
- * Typography: DM Sans (display + body) + DM Mono (labels/meta)
- * Layout: Full-width header + asymmetric 2-col grid (sidebar + main)
- * UX: Flat — all alerts visible at once, no accordions, no nested dropdowns
- */
+import { useEffect, useState } from "react";
+import { useLocation } from "wouter";
+import { trpc } from "@/lib/trpc";
+import DashboardLayout from "@/components/DashboardLayout";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ArrowDownToLine, ArrowUpRight, Check, CircleHelp, Clock3, Database, FilePlus2, Loader2, MapPin, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { toast } from "sonner";
+import type { inferRouterOutputs } from "@trpc/server";
+import type { AppRouter } from "../../../server/routers";
 
-import { useState } from "react";
-import {
-  ArrowUpRight,
-  Building2,
-  Car,
-  CheckCircle2,
-  CloudRain,
-  FileText,
-  Home as HomeIcon,
-  MapPin,
-  Newspaper,
-  RefreshCw,
-  Shield,
-  Trash2,
-  Users,
-  Zap,
-} from "lucide-react";
+type Workspace = inferRouterOutputs<AppRouter>["prospecting"]["workspace"];
+type Lead = Workspace["leads"][number];
+type Candidate = Workspace["candidates"][number];
+const stageLabels: Record<string, string> = { new: "New", reviewing: "Reviewing", contacted: "Contacted", dismissed: "Dismissed" };
+const signalLabels: Record<string, string> = { moving: "Moving", downsizing: "Downsizing", "estate-sale": "Estate sale", clearance: "Clearance", "garage-sale": "Garage sale" };
+const date = (time: number | null) => time === null ? "Unknown" : new Intl.DateTimeFormat("en-GB", { timeZone: "Australia/Sydney", day: "2-digit", month: "2-digit", year: "numeric" }).format(time);
+const dateTime = (time: number | null) => time === null ? "Not yet" : new Intl.DateTimeFormat("en-GB", { timeZone: "Australia/Sydney", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(time);
+const gateLabels: Record<string, string> = { "address-pending": "Address pending", "date-pending": "Date unverified", cold: "Cold · older than 7 days", excluded: "Outside Sydney", listed: "Already listed", dismissed: "Dismissed" };
+const listingSearch = (address: string) => `https://www.google.com/search?q=${encodeURIComponent(`site:realestate.com.au/buy OR site:domain.com.au ${address}`)}`;
 
-// ─── Types ───────────────────────────────────────────────────────────────────
+export default function Home() { return <DashboardLayout><WorkspacePage /></DashboardLayout>; }
 
-type Urgency = "high" | "medium" | "low";
+function WorkspacePage() {
+  const [location] = useLocation();
+  const page = location.startsWith("/candidates") ? "candidates" : location.startsWith("/sources") ? "sources" : "leads";
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [importOpen, setImportOpen] = useState(false);
+  const [selected, setSelected] = useState<Lead | Candidate | null>(null);
+  const utils = trpc.useUtils();
+  const { data, isLoading, error, refetch } = trpc.prospecting.workspace.useQuery(undefined, { refetchInterval: 5000, refetchIntervalInBackground: false });
+  const scan = trpc.prospecting.scan.useMutation({ onSuccess: result => { toast.success(result.reused ? "Using the active/recent scan. Cached sources prevent repeated scraping." : "Live collection started. Results will appear as addresses are checked."); void refetch(); }, onError: e => toast.error(e.message) });
+  const update = trpc.prospecting.update.useMutation({ onSuccess: () => { void utils.prospecting.workspace.invalidate(); toast.success("Review saved"); }, onError: e => toast.error(e.message) });
+  const recheck = trpc.prospecting.recheck.useMutation({ onSuccess: result => { void refetch(); toast.success(result.message); }, onError: e => toast.error(e.message) });
+  const running = data?.runs.find(run => run.state === "running");
+  const latest = data?.runs[0];
+  const [exporting, setExporting] = useState(false);
+  async function download() { setExporting(true); try { const result = await utils.prospecting.export.fetch(); const url = URL.createObjectURL(new Blob([result.csv], { type: "text/csv;charset=utf-8;" })); const a = document.createElement("a"); a.href = url; a.download = result.filename; a.click(); URL.revokeObjectURL(url); toast.success("Address-confirmed, current leads exported"); } catch (e) { toast.error(e instanceof Error ? e.message : "Export failed"); } finally { setExporting(false); } }
+  const leads = (data?.leads ?? []).filter(l => `${l.canonicalAddress} ${l.suburb} ${l.title} ${l.matchedKeywords.join(" ")}`.toLowerCase().includes(query.toLowerCase()) && (filter === "all" || filter === "strong" && l.signalStrength === "strong" || l.stage === filter));
+  const candidates = (data?.candidates ?? []).filter(c => `${c.suburb} ${c.title} ${c.rawAddress}`.toLowerCase().includes(query.toLowerCase()) && (filter === "all" || filter === "pending" && ["address-pending", "date-pending"].includes(c.gate) || c.gate === filter));
+  useEffect(() => { setFilter("all"); setQuery(""); }, [page]);
 
-interface Alert {
-  id: string;
-  category: string;
-  type: string;
-  icon: React.ReactNode;
-  headline: string;
-  detail: string;
-  urgency: Urgency;
-  date: string;
-  source: string;
-  sourceUrl: string;
-  dataAvailable: boolean;
-}
-
-// ─── Category display order ───────────────────────────────────────────────────
-
-const CATEGORY_ORDER = [
-  "Safety",
-  "Infrastructure",
-  "Property",
-  "Council",
-  "Environment",
-  "Lifestyle",
-];
-
-const CATEGORY_ICONS: Record<string, React.ReactNode> = {
-  Safety: <Shield size={12} />,
-  Infrastructure: <Zap size={12} />,
-  Property: <HomeIcon size={12} />,
-  Council: <Users size={12} />,
-  Environment: <CloudRain size={12} />,
-  Lifestyle: <Newspaper size={12} />,
-};
-
-// Historical June 2026 prototype snapshot. Not current or reverified data.
-// Production freshness enforcement and source adapters are not implemented.
-
-const ALERTS: Alert[] = [
-  {
-    id: "safety-forum",
-    category: "Safety",
-    type: "Community Safety",
-    icon: <Shield size={12} />,
-    headline: "Georges River Community Safety Forum — tonight 6–7pm, Civic Theatre",
-    detail:
-      "St George Police and Georges River Council will share local safety issues and crime prevention strategies, followed by a Q&A. Free to attend — register via the Council website.",
-    urgency: "medium",
-    date: "25/06/2026",
-    source: "Georges River Council",
-    sourceUrl: "https://www.facebook.com/groups/333421575038758/posts/1549040580143512/",
-    dataAvailable: true,
-  },
-  {
-    id: "outage-cook-st",
-    category: "Infrastructure",
-    type: "Power Outage",
-    icon: <Zap size={12} />,
-    headline: "Ausgrid outage — Cook Street Hurstville (~500m away)",
-    detail:
-      "Reported 24 June 2026. A local business on Cook Street closed and will reopen Saturday 27 June. Check the Ausgrid outage map to confirm if your address is affected.",
-    urgency: "medium",
-    date: "24/06/2026",
-    source: "Ausgrid / Mortdale Village Community",
-    sourceUrl: "https://www.ausgrid.com.au/outages",
-    dataAvailable: true,
-  },
-  {
-    id: "traffic",
-    category: "Infrastructure",
-    type: "Traffic",
-    icon: <Car size={12} />,
-    headline: "No incidents on Princes Highway or Forest Road",
-    detail:
-      "Live Traffic NSW reports no current incidents, road closures, or accidents near Hurstville NSW 2220 as of 25 June 2026.",
-    urgency: "low",
-    date: "25/06/2026",
-    source: "Live Traffic NSW",
-    sourceUrl: "https://www.livetraffic.com",
-    dataAvailable: true,
-  },
-  {
-    id: "nearby-sale",
-    category: "Property",
-    type: "Nearby Sale",
-    icon: <HomeIcon size={12} />,
-    headline: "26 Barnards Ave sold 23 Jun — 6 bed, 632m², ~400m away",
-    detail:
-      "Sold by Ray White Hurstville. Previously sold Sep 2024 for $1,850,000. Hurstville 5+ bed median is $2,705,000 (+5.7% past 12 months).",
-    urgency: "medium",
-    date: "23/06/2026",
-    source: "property.com.au",
-    sourceUrl: "https://www.property.com.au/nsw/hurstville-2220/barnards-ave/26-pid-116472/",
-    dataAvailable: true,
-  },
-  {
-    id: "property-value",
-    category: "Property",
-    type: "Valuation",
-    icon: <HomeIcon size={12} />,
-    headline: "Your property value up 74.9% since Jan 2024 sale",
-    detail:
-      "Last sold 18 Jan 2024 for $1,570,000 (Ausrealty). Estimated rental income: $1,655/wk. Hurstville house median $2,120,000, up 11.4% past 12 months.",
-    urgency: "low",
-    date: "22/06/2026",
-    source: "realestate.com.au",
-    sourceUrl: "https://www.realestate.com.au/property/105-dora-st-hurstville-nsw-2220/",
-    dataAvailable: true,
-  },
-  {
-    id: "council-diap",
-    category: "Council",
-    type: "Council Decision",
-    icon: <Users size={12} />,
-    headline: "Council adopts Disability Inclusion Action Plan 2026–2030",
-    detail:
-      "Adopted at the 22 June 2026 Council Meeting. Sets out how Georges River Council will improve access and inclusion for people with disability across the LGA.",
-    urgency: "low",
-    date: "22/06/2026",
-    source: "Georges River Council",
-    sourceUrl: "https://www.georgesriver.nsw.gov.au/Council/Publications/Media/Georges-River-Council-adopts-Disability-Inclusion-",
-    dataAvailable: true,
-  },
-  {
-    id: "council-foreshore",
-    category: "Council",
-    type: "Planning",
-    icon: <Building2 size={12} />,
-    headline: "Foreshore Protection Plan approved — 'gated enclaves' concern raised",
-    detail:
-      "Georges River Council endorsed the FSPA at the 22 June 2026 meeting. Councillor Ben Wang was the lone dissenting vote. No DAs lodged near 105 Dora Street in the last 30 days.",
-    urgency: "low",
-    date: "22/06/2026",
-    source: "Northern Beaches Review",
-    sourceUrl: "https://www.northernbeachesreview.com.au/story/9298344/ben-wang-lone-councillor-warns-of-gated-enclaves-after-fspa-approval/",
-    dataAvailable: true,
-  },
-  {
-    id: "council-meeting",
-    category: "Council",
-    type: "Council Meeting",
-    icon: <Users size={12} />,
-    headline: "Next Council meeting — Monday 27 July 2026",
-    detail:
-      "Open to the public. Agendas published on the Council website before each meeting. Decisions affect planning, budget, and community services.",
-    urgency: "low",
-    date: "27/07/2026",
-    source: "Georges River Council",
-    sourceUrl: "https://www.georgesriver.nsw.gov.au/council/about-your-council/meetings-of-council",
-    dataAvailable: true,
-  },
-  {
-    id: "weather",
-    category: "Environment",
-    type: "Weather Warning",
-    icon: <CloudRain size={12} />,
-    headline: "No severe weather warnings for Sydney South",
-    detail:
-      "BOM reports no current severe weather warnings for NSW or Sydney South as of 25 June 2026. Mostly dry, crisp winter's day forecast.",
-    urgency: "low",
-    date: "25/06/2026",
-    source: "Bureau of Meteorology",
-    sourceUrl: "http://www.bom.gov.au/nsw/warnings/",
-    dataAvailable: true,
-  },
-  {
-    id: "bin",
-    category: "Lifestyle",
-    type: "Bin Day",
-    icon: <Trash2 size={12} />,
-    headline: "Next bin day: Tue 1 July — General Waste + Recycling",
-    detail:
-      "105 Dora Street is in Tuesday Zone 2 (Georges River Council 2026 map). Put out red-lid general waste + yellow-lid recycling. Following week (8 Jul): general waste + green-lid garden organics. Bins on kerb night before.",
-    urgency: "medium",
-    date: "01/07/2026",
-    source: "Georges River Council — Tue Zone 2 Calendar",
-    sourceUrl: "https://www.georgesriver.nsw.gov.au/StGeorge/media/Documents/Services/Waste%20and%20Recycling/WasteCalendars/Waste-Calendar-2026-Tue-Zone-2.pdf",
-    dataAvailable: true,
-  },
-  {
-    id: "community-art",
-    category: "Lifestyle",
-    type: "Community Event",
-    icon: <Newspaper size={12} />,
-    headline: "Applications open — 2027 Community Art Space Program",
-    detail:
-      "Georges River Council has opened applications for local artists and creative groups to exhibit in council-managed gallery spaces during 2027.",
-    urgency: "low",
-    date: "22/06/2026",
-    source: "SGS News · Georges River Council",
-    sourceUrl: "https://sgsnews.org/2026/06/21/applications-open-georges-river-council-2027-community-art-space-program/",
-    dataAvailable: true,
-  },
-  {
-    id: "da",
-    category: "Lifestyle",
-    type: "Development",
-    icon: <FileText size={12} />,
-    headline: "No DAs lodged near 105 Dora Street in last 30 days",
-    detail:
-      "Nothing found on the NSW Planning Portal or Georges River Council eTrack system. The recently approved FSPA does not directly affect this address.",
-    urgency: "low",
-    date: "25/06/2026",
-    source: "NSW Planning Portal",
-    sourceUrl: "https://www.planningportal.nsw.gov.au/map",
-    dataAvailable: true,
-  },
-];
-
-// ─── Urgency badge ────────────────────────────────────────────────────────────
-
-const urgencyStyle: Record<Urgency, string> = {
-  high: "badge-high",
-  medium: "badge-medium",
-  low: "badge-low",
-};
-
-const urgencyLabel: Record<Urgency, string> = {
-  high: "HIGH",
-  medium: "MED",
-  low: "LOW",
-};
-
-// ─── Flat Alert Row ───────────────────────────────────────────────────────────
-
-function AlertRow({ alert }: { alert: Alert }) {
-  return (
-    <div className="py-3.5 border-b border-border last:border-b-0 grid grid-cols-[1fr_auto] gap-4 items-start group">
-      {/* Left: content */}
-      <div className="min-w-0">
-        {/* Meta row */}
-        <div className="flex items-center gap-2 mb-1 flex-wrap">
-          <span className="text-muted-foreground/60">{alert.icon}</span>
-          <span className="font-mono-label text-muted-foreground/70 text-[10px] uppercase tracking-wider">
-            {alert.type}
-          </span>
-        </div>
-        {/* Headline */}
-        <p className="text-sm font-medium text-foreground leading-snug mb-1">
-          {alert.headline}
-        </p>
-        {/* Detail — always visible */}
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          {alert.detail}
-        </p>
+  return <div className="workspace-shell">
+    <header className="workspace-topbar"><div className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-black"/><span>Private agent workspace</span><span className="text-neutral-300 mx-1">/</span><span className="text-foreground">{page === "leads" ? "Prospecting" : page === "candidates" ? "Candidates" : "Sources & runs"}</span></div><a href="https://www.beleef.com.au" target="_blank" rel="noopener noreferrer" className="hidden sm:flex items-center gap-1">BELeEF <ArrowUpRight size={13}/></a></header>
+    <div className="workspace-body">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 mb-8">
+        <div><div className="eyebrow mb-3">LOCAL INTELLIGENCE. REAL OPPORTUNITIES.</div><h1>{page === "leads" ? "Your next conversation starts here." : page === "candidates" ? "Nothing unverified slips through." : "Know exactly where it came from."}</h1><p className="text-muted-foreground mt-3 max-w-xl text-sm leading-6">{page === "leads" ? "Fresh seller signals. Confirmed Sydney addresses. Evidence you can review before making a move." : page === "candidates" ? "Hidden addresses, uncertain dates and cold signals stay out of your lead list. No address = no lead." : "Live collection with original publication dates, cached records and an honest view of every source."}</p></div>
+        <div className="flex gap-2 shrink-0"><Button variant="outline" onClick={() => setImportOpen(true)} className="rounded-full h-10 px-4"><FilePlus2 size={14}/>Import post</Button><Button onClick={() => scan.mutate()} disabled={scan.isPending || !!running} className="rounded-full h-10 px-5">{running || scan.isPending ? <Loader2 size={14} className="animate-spin"/> : <RefreshCw size={14}/>} {running ? "Collecting…" : "Find fresh leads"}</Button></div>
       </div>
-
-      {/* Right: date + source link */}
-      <div className="shrink-0 text-right pt-0.5">
-        <div className="font-mono-label text-muted-foreground/50 text-[10px] mb-1 whitespace-nowrap">
-          {alert.date}
-        </div>
-        <a
-          href={alert.sourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-0.5 font-mono-label text-[10px] text-muted-foreground hover:text-foreground transition-colors duration-150 whitespace-nowrap"
-        >
-          {alert.source.split(" · ")[0]} <ArrowUpRight size={9} />
-        </a>
-      </div>
+      {running && <div className="scan-progress mb-6"><div className="flex items-center justify-between gap-4 text-xs mb-3"><span className="flex items-center gap-2"><Loader2 size={13} className="animate-spin"/>{running.message}</span><span>{running.processed} / {running.discovered || "…"}</span></div><div className="h-1 bg-neutral-200 rounded-full overflow-hidden"><div className="h-full bg-black transition-all duration-300" style={{ width: `${running.discovered ? Math.max(5, running.processed / running.discovered * 100) : 5}%` }}/></div></div>}
+      {error && <div role="alert" className="rounded-xl border p-5 mb-6 text-sm"><strong>Workspace couldn't load.</strong><p className="text-muted-foreground mt-2">{error.message}</p><Button variant="outline" className="mt-3 rounded-full" onClick={() => refetch()}>Try again</Button></div>}
+      {page !== "sources" && <>
+        <div className="stats-grid mb-8">{[{ label: "Current leads", value: data?.counts.leads, detail: "Unique, verified addresses", icon: MapPin }, { label: "Seller signals", value: data?.counts.strong, detail: "Explicit moving / clearance language", icon: Sparkles }, { label: "Awaiting verification", value: data?.counts.pending, detail: "Not counted as leads", icon: ShieldCheck }, { label: "In review", value: data?.counts.reviewing, detail: "Your active conversations", icon: Clock3 }].map(stat => <div key={stat.label} className="stat-card"><div className="flex items-center justify-between text-xs text-muted-foreground"><span>{stat.label}</span><stat.icon size={14}/></div><div className="stat-number">{isLoading ? "—" : stat.value ?? 0}</div><div className="text-[11px] text-muted-foreground">{stat.detail}</div></div>)}</div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5"><div className="flex gap-1 flex-wrap">{(page === "leads" ? [["all", "All leads"], ["strong", "Seller signals"], ["new", "New"], ["reviewing", "Reviewing"], ["contacted", "Contacted"]] : [["all", "All candidates"], ["pending", "Pending"], ["cold", "Cold"], ["listed", "Listed"], ["excluded", "Excluded"], ["dismissed", "Dismissed"]]).map(([value, label]) => <button key={value} onClick={() => setFilter(value)} className={`filter-pill ${filter === value ? "active" : ""}`}>{label}</button>)}</div><div className="relative sm:w-64"><Search size={14} className="absolute left-3 top-3 text-muted-foreground"/><Input className="rounded-full pl-9 h-10 text-xs" aria-label="Search by suburb or address" placeholder="Search suburb or address" value={query} onChange={e => setQuery(e.target.value)}/></div></div>
+        <div className="flex justify-between items-center text-xs text-muted-foreground mb-4"><span>{page === "leads" ? leads.length : candidates.length} {page === "leads" ? "properties" : "source records"}<span className="mx-2 text-neutral-300">·</span>Rolling 7-day window</span>{page === "leads" && <button disabled={exporting || !data?.leads.length} onClick={download} className="inline-flex items-center gap-1.5 text-foreground disabled:opacity-40"><ArrowDownToLine size={13}/>{exporting ? "Exporting…" : "Export current leads"}</button>}</div>
+        {isLoading ? <div className="space-y-3">{[1, 2, 3].map(n => <div key={n} className="h-36 rounded-2xl bg-neutral-100 animate-pulse"/>)}</div> : page === "leads" ? leads.length ? <div className="space-y-3">{leads.map(lead => <LeadCard key={lead.id} lead={lead} onReview={() => setSelected(lead)} />)}</div> : <Empty icon={MapPin} title={data?.counts.leads ? "No leads match this view." : "Good leads aren't guessed."} detail={data?.runs.length ? "The scan is saved. Only current, address-confirmed properties appear here. Check Candidates for records still awaiting verification." : "Start a live scan to find recently published Sydney garage and moving sales. We'll verify each visible street address before it becomes a lead."} action={!data?.runs.length ? <Button onClick={() => scan.mutate()} disabled={scan.isPending} className="rounded-full mt-5">Start your first scan<ArrowUpRight size={14}/></Button> : undefined}/> : candidates.length ? <div className="space-y-3">{candidates.map(candidate => <div key={candidate.id} className="lead-card"><div className="flex flex-col sm:flex-row justify-between gap-4"><div><div className="flex gap-2 text-[11px] text-muted-foreground mb-2"><span>{candidate.source}</span><span>·</span><span>{gateLabels[candidate.gate]}</span></div><h3 className="text-base font-medium">{candidate.title}</h3><p className="text-xs text-muted-foreground mt-2">{candidate.rawAddress || `${candidate.suburb}, NSW · Full address not yet visible`}</p><p className="text-xs text-muted-foreground mt-3 max-w-2xl leading-5">{candidate.gate === "cold" ? "The original publication date is outside the seven-day window. Re-fetching cannot make it fresh." : candidate.gate === "date-pending" ? "An original source date must be verified before this record can qualify." : candidate.addressReason || "This record requires review."}</p></div><div className="sm:text-right shrink-0"><div className="text-[11px] text-muted-foreground">Published {date(candidate.publishedAt)}</div><div className="flex gap-3 mt-4 justify-start sm:justify-end"><a href={candidate.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs inline-flex gap-1">Source<ArrowUpRight size={12}/></a><button onClick={() => setSelected(candidate)} className="text-xs">Review</button>{candidate.sourceKey.startsWith("gsf:") && <button disabled={recheck.isPending} onClick={() => recheck.mutate({ id: candidate.id })} className="text-xs inline-flex items-center gap-1"><RefreshCw size={12}/>Recheck</button>}</div></div></div></div>)}</div> : <Empty icon={ShieldCheck} title="No candidates in this view." detail="Any record without a confirmed address or verified original date will appear here, never in your qualified leads."/>}
+        <div className="flex flex-col sm:flex-row justify-between gap-3 text-[11px] text-muted-foreground mt-6"><span className="inline-flex items-center gap-1.5"><ShieldCheck size={12}/>Seven-day freshness · Visible addresses only · Sydney councils</span><span>Last scan {dateTime(latest?.finishedAt ?? null)} (Sydney)</span></div>
+      </>}
+      {page === "sources" && <SourcePage data={data} onScan={() => scan.mutate()} busy={!!running || scan.isPending}/>}
+      <div className="mt-10 pt-5 border-t text-[11px] text-muted-foreground leading-5 max-w-4xl">A seller signal is a reason to investigate, not proof someone intends to sell. Listing-market checks are manual and clearly labelled. No messages or marketing are sent by this tool.</div>
     </div>
-  );
+    <ImportDialog open={importOpen} onOpenChange={setImportOpen}/>
+    <ReviewDialog record={selected} onClose={() => setSelected(null)} onSave={input => update.mutate(input, { onSuccess: () => setSelected(null) })} busy={update.isPending}/>
+  </div>;
 }
+function Empty({ icon: Icon, title, detail, action }: { icon: typeof MapPin; title: string; detail: string; action?: React.ReactNode }) { return <div className="empty-state"><div className="w-11 h-11 rounded-full bg-neutral-100 flex items-center justify-center mb-5"><Icon size={19}/></div><h2 className="text-xl font-medium tracking-tight">{title}</h2><p className="text-sm text-muted-foreground leading-6 mt-3 max-w-lg">{detail}</p>{action}</div>; }
+function LeadCard({ lead, onReview }: { lead: Lead; onReview: () => void }) { return <article className="lead-card"><div className="flex flex-col md:flex-row md:justify-between gap-4"><div className="min-w-0"><div className="flex items-center gap-2 mb-3 text-[11px] text-muted-foreground"><span className="signal-label">{signalLabels[lead.signalType] ?? lead.signalType}</span><span className="inline-flex items-center gap-1"><Check size={11}/>Address confirmed</span><span>·</span><span>{lead.sources.length} source{lead.sources.length !== 1 ? "s" : ""}</span></div><h2 className="text-lg sm:text-xl font-medium tracking-tight">{lead.canonicalAddress}</h2><p className="text-xs text-muted-foreground mt-2">{lead.title}</p>{lead.matchedKeywords.length > 0 && <div className="mt-3 flex items-start gap-2 text-xs"><Sparkles size={13} className="mt-0.5 shrink-0"/><span className="leading-5">Source says: {lead.matchedKeywords.map(k => `“${k}”`).join(" · ")}</span></div>}<p className="text-xs text-muted-foreground leading-5 mt-2 max-w-2xl">{lead.description.slice(0, 350)}{lead.description.length > 350 ? "…" : ""}</p></div><div className="md:text-right shrink-0 text-xs"><div className="text-muted-foreground">Published {date(lead.publishedAt)}</div><div className="text-muted-foreground mt-1">Sale {date(lead.eventAt)}</div><div className="mt-4"><span className="stage-label">{stageLabels[lead.stage]}</span></div><Button variant="outline" size="sm" className="rounded-full mt-3 h-8 text-xs" onClick={onReview}>Review property<ArrowUpRight size={12}/></Button></div></div><div className="mt-4 pt-3 border-t flex flex-wrap justify-between gap-3 text-[11px]"><div className="flex flex-wrap gap-4">{lead.sources.map(source => <a key={source.id} href={source.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">{source.source}<ArrowUpRight size={11}/></a>)}</div><a href={listingSearch(lead.canonicalAddress!)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-muted-foreground">{lead.listingStatus === "unverified" ? "Listing check needed" : "No active listing found · agent checked"}<ArrowUpRight size={11}/></a></div></article>; }
+function SourcePage({ data, onScan, busy }: { data: Workspace | undefined; onScan: () => void; busy: boolean }) { return <>
+  <div className="grid lg:grid-cols-3 gap-4 mb-8">{[{ name: "GarageSaleFinder", tag: "Live collector", detail: "Public Sydney listings with original publication timestamps. Visible addresses verified by geocoding.", icon: Database }, { name: "Gumtree", tag: "Import only", detail: "Server access is currently blocked. Import an authorised post and its original publication-date evidence.", icon: FilePlus2 }, { name: "Facebook", tag: "Import only", detail: "No logged-in group scraper is connected. Import only posts you are authorised to access. Search keywords separately.", icon: FilePlus2 }].map(source => <div key={source.name} className="source-card"><div className="flex justify-between items-center mb-5"><source.icon size={20}/><span className="signal-label text-[10px]">{source.tag}</span></div><h2 className="text-lg font-medium">{source.name}</h2><p className="text-xs text-muted-foreground leading-6 mt-3">{source.detail}</p></div>)}</div>
+  <div className="rounded-2xl border p-6 mb-8"><h2 className="text-base font-medium mb-4">The quality gate</h2><div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 text-xs">{[["01", "Original date", "Published within the last 7 days. The sale date is not the publication date."], ["02", "Visible address", "A street number must be public in the source. Hidden numbers are never inferred."], ["03", "Verified Sydney location", "Street, suburb, postcode and eligible council are checked by Google geocoding."], ["04", "One property, one lead", "Multiple sources at the same verified address are merged in your lead list."]].map(([n, label, description]) => <div key={n}><div className="text-muted-foreground mb-3">{n}</div><div className="font-medium mb-2">{label}</div><p className="text-muted-foreground leading-5">{description}</p></div>)}</div><p className="text-[11px] text-muted-foreground leading-5 border-t mt-6 pt-4">Discovery: Sydney CBD + 50 km; first public results page, up to 60 listings per scan. This is not exhaustive Sydney coverage. The index is cached 15 minutes; full details 24 hours (hidden-address details 2 hours). No unattended schedule is enabled. Collection runs when you click “Find fresh leads”.</p></div>
+  <div className="flex items-center justify-between mb-4"><h2 className="text-lg font-medium">Collection history</h2><Button onClick={onScan} disabled={busy} variant="outline" className="rounded-full" size="sm"><RefreshCw size={13}/>Run scan</Button></div>{data?.runs.length ? <div className="space-y-3">{data.runs.map(run => <div key={run.id} className="lead-card"><div className="flex justify-between gap-4"><div><div className="font-medium text-sm">GarageSaleFinder · {run.state}</div><div className="text-xs text-muted-foreground mt-2 leading-5">{run.message}</div><div className="text-[11px] text-muted-foreground mt-3">{run.discovered} discovered · {run.processed} checked · {run.verified} source addresses verified · {run.cached} cache hits · {run.errors} errors</div></div><div className="text-[11px] text-muted-foreground whitespace-nowrap">{dateTime(run.startedAt)}</div></div></div>)}</div> : <Empty icon={Clock3} title="Every scan leaves a trail." detail="Run your first scan to see discovered records, address checks, cache hits and source failures here."/>}</>; }
 
-// ─── Main Dashboard ───────────────────────────────────────────────────────────
-
-export default function Home() {
-  const [refreshing, setRefreshing] = useState(false);
-  const [lastUpdated] = useState("25 Jun 2026, 12:47 PM");
-  const [activeFilter, setActiveFilter] = useState<string>("All");
-
-  const highAlerts = ALERTS.filter((a) => a.urgency === "high");
-  const medAlerts = ALERTS.filter((a) => a.urgency === "medium");
-  const lowAlerts = ALERTS.filter((a) => a.urgency === "low");
-
-  const handleRefresh = () => {
-    setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 1200);
-  };
-
-  // Filter alerts
-  const filteredAlerts = ALERTS.filter((a) => {
-    if (activeFilter === "All") return true;
-    if (activeFilter === "Action Required") return a.urgency === "high";
-    if (activeFilter === "Good to Know") return a.urgency === "medium";
-    if (activeFilter === "All Clear") return a.urgency === "low";
-    return true;
-  });
-
-  // Group filtered alerts by category in display order
-  const groupedByCategory = CATEGORY_ORDER.map((cat) => ({
-    category: cat,
-    alerts: filteredAlerts.filter((a) => a.category === cat),
-  })).filter((g) => g.alerts.length > 0);
-
-  const filters = ["All", "Action Required", "Good to Know", "All Clear"];
-
-  return (
-    <div className="min-h-screen bg-white">
-      {/* ── Top bar ── */}
-      <div role="note" className="border-b border-border bg-muted px-4 py-3 text-center text-xs text-foreground">
-        <strong>Historical frontend prototype.</strong> June 2026 sample data is not current or reverified.
-        No live sources or lead collection are connected. Replay only animates the preview.
-      </div>
-      <header className="border-b border-border">
-        <div className="container py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span
-              className="text-xs font-bold tracking-[0.25em] text-foreground uppercase"
-              style={{ fontFamily: "DM Sans, sans-serif" }}
-            >
-              BELeEF
-            </span>
-            <span className="text-border">|</span>
-            <span className="font-mono-label text-muted-foreground">
-              Neighbourhood Intelligence
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="font-mono-label text-muted-foreground hidden sm:block">
-              Historical snapshot: {lastUpdated}
-            </span>
-            <button
-              onClick={handleRefresh}
-              className="flex items-center gap-1.5 font-mono-label text-foreground border border-border px-2.5 py-1.5 hover:bg-accent transition-colors duration-150"
-              title="Preview animation only; no source data is fetched"
-            >
-              <RefreshCw size={11} className={refreshing ? "refreshing" : ""} />
-              Replay preview
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* ── Address hero ── */}
-      <div className="border-b border-border bg-foreground text-background">
-        <div className="container py-8 sm:py-10">
-          <div className="flex items-start gap-2 mb-2">
-            <MapPin size={14} className="mt-1 opacity-60 shrink-0" />
-            <span className="font-mono-label opacity-60">Your address</span>
-          </div>
-          <h1
-            className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight uppercase leading-none"
-            style={{ fontFamily: "DM Sans, sans-serif" }}
-          >
-            105 Dora Street
-          </h1>
-          <p className="mt-1 text-base sm:text-lg opacity-60 font-light">
-            Hurstville NSW 2220 · Georges River Council · Tuesday Zone 2
-          </p>
-
-        </div>
-      </div>
-
-      {/* ── Main content ── */}
-      <div className="container py-8">
-        <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-10">
-
-          {/* ── Left sidebar ── */}
-          <aside>
-            <div className="sticky top-6 space-y-6">
-              {/* Property meta */}
-              <div>
-                <p className="font-mono-label text-muted-foreground mb-3">
-                  Property Details
-                </p>
-                <div className="space-y-0 text-sm">
-                  {[
-                    ["Type", "House"],
-                    ["Beds / Baths", "5 / 5"],
-                    ["Last sold", "Jan 2024"],
-                    ["Sale price", "$1,570,000"],
-                    ["Est. rent/wk", "$1,655"],
-                    ["Value change", "+74.9%"],
-                    ["Bin zone", "Tue Zone 2"],
-                  ].map(([label, value]) => (
-                    <div key={label} className="flex justify-between py-2 border-b border-border last:border-b-0">
-                      <span className="text-muted-foreground">{label}</span>
-                      <span className="font-medium">{value}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Data sources */}
-              <div>
-                <p className="font-mono-label text-muted-foreground mb-3">
-                  Data Sources
-                </p>
-                <div className="space-y-1.5 text-xs text-muted-foreground">
-                  {[
-                    "Georges River Council",
-                    "Ausgrid Outages",
-                    "property.com.au",
-                    "realestate.com.au",
-                    "Live Traffic NSW",
-                    "Bureau of Meteorology",
-                    "NSW Planning Portal",
-                    "Facebook Groups",
-                  ].map((s) => (
-                    <div key={s} className="flex items-center gap-1.5">
-                      <CheckCircle2 size={10} className="text-foreground/40" />
-                      <span>{s}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </aside>
-
-          {/* ── Right: flat alert list ── */}
-          <main>
-            {/* Filter bar */}
-            <div className="flex items-center gap-2 mb-6 flex-wrap">
-              <span className="font-mono-label text-muted-foreground/60 text-[10px] uppercase tracking-wider">
-                Filter
-              </span>
-              {filters.map((f) => (
-                <button
-                  key={f}
-                  onClick={() => setActiveFilter(f)}
-                  className={`font-mono-label text-[11px] px-3 py-1.5 border transition-colors duration-150 ${
-                    activeFilter === f
-                      ? "bg-foreground text-background border-foreground"
-                      : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"
-                  }`}
-                >
-                  {f}
-                </button>
-              ))}
-              <span className="font-mono-label text-muted-foreground/40 text-[10px] ml-auto">
-                {filteredAlerts.length} alerts
-              </span>
-            </div>
-
-            {/* Category groups — flat rows within each */}
-            <div className="space-y-8">
-              {groupedByCategory.map(({ category, alerts }) => (
-                <section key={category}>
-                  {/* Category heading */}
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-muted-foreground/50">
-                      {CATEGORY_ICONS[category]}
-                    </span>
-                    <span className="font-mono-label text-foreground text-xs uppercase tracking-wider">
-                      {category}
-                    </span>
-                    <div className="flex-1 h-px bg-border ml-1"></div>
-                    <span className="font-mono-label text-muted-foreground/40 text-[10px]">
-                      {alerts.length}
-                    </span>
-                  </div>
-
-                  {/* Alert rows */}
-                  <div className="border border-border">
-                    {alerts.map((alert) => (
-                      <div key={alert.id} className="px-4">
-                        <AlertRow alert={alert} />
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
-          </main>
-        </div>
-      </div>
-
-      {/* ── Footer ── */}
-      <footer className="border-t border-border mt-12">
-        <div className="container py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <span className="font-mono-label text-muted-foreground">
-            BELeEF Neighbourhood Intelligence · 105 Dora St, Hurstville NSW 2220
-          </span>
-          <span className="font-mono-label text-muted-foreground">
-            Historical snapshot {lastUpdated} · Not live data
-          </span>
-        </div>
-      </footer>
-    </div>
-  );
+function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const utils = trpc.useUtils();
+  const [fields, setFields] = useState({ sourceUrl: "", title: "", description: "", suburb: "", address: "", publicationEvidence: "", publishedDate: "", eventDate: "" });
+  const [confirmed, setConfirmed] = useState(false);
+  const mutation = trpc.prospecting.import.useMutation({ onSuccess: result => { void utils.prospecting.workspace.invalidate(); toast.success(result.addressStatus === "verified" ? "Imported and address-verified. Freshness rules still apply." : `Saved to candidates: ${result.message}`); onOpenChange(false); setFields({ sourceUrl: "", title: "", description: "", suburb: "", address: "", publicationEvidence: "", publishedDate: "", eventDate: "" }); setConfirmed(false); }, onError: error => toast.error(error.message) });
+  const field = (key: keyof typeof fields, value: string) => setFields(current => ({ ...current, [key]: value }));
+  return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl"><DialogHeader><DialogTitle>Import a source post</DialogTitle><DialogDescription>For authorised Gumtree or Facebook posts. The date and street address must come from the original source, not a map guess.</DialogDescription></DialogHeader><form onSubmit={event => { event.preventDefault(); mutation.mutate({ sourceUrl: fields.sourceUrl, title: fields.title, description: fields.description, suburb: fields.suburb, address: fields.address, publishedAt: new Date(fields.publishedDate).getTime(), eventAt: fields.eventDate ? new Date(`${fields.eventDate}T12:00:00`).getTime() : null, publicationVerified: true, publicationEvidence: fields.publicationEvidence }); }} className="space-y-4 mt-2"><Field label="Original post URL"><Input type="url" required placeholder="https://www.facebook.com/… or https://www.gumtree.com.au/…" value={fields.sourceUrl} onChange={e => field("sourceUrl", e.target.value)}/></Field><Field label="Post title"><Input required minLength={3} value={fields.title} onChange={e => field("title", e.target.value)}/></Field><Field label="Original post text (include the visible street address)"><Textarea required minLength={20} rows={5} value={fields.description} onChange={e => field("description", e.target.value)}/></Field><div className="grid sm:grid-cols-2 gap-4"><Field label="Sydney suburb"><Input required value={fields.suburb} onChange={e => field("suburb", e.target.value)}/></Field><Field label="Visible street address (optional candidate)"><Input placeholder="Number and street, as shown in source" value={fields.address} onChange={e => field("address", e.target.value)}/></Field><Field label="Original publication date and time"><Input required type="datetime-local" value={fields.publishedDate} onChange={e => field("publishedDate", e.target.value)}/><p className="text-[10px] text-muted-foreground mt-1">Interpreted in your device's local time zone.</p></Field><Field label="Sale date (optional)"><Input type="date" value={fields.eventDate} onChange={e => field("eventDate", e.target.value)}/></Field></div><Field label="Date evidence you checked"><Input required minLength={8} placeholder="e.g. Post header says 3 December 2026 at 9:00 AM" value={fields.publicationEvidence} onChange={e => field("publicationEvidence", e.target.value)}/></Field><label className="flex items-start gap-3 text-xs leading-5"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} required className="mt-1 accent-black"/>I am authorised to access this post, and I checked its original publication time and visible address. This is not the sale date or a re-scrape date.</label><div className="flex justify-end gap-2"><Button variant="outline" type="button" onClick={() => onOpenChange(false)} className="rounded-full">Cancel</Button><Button type="submit" disabled={!confirmed || mutation.isPending} className="rounded-full">{mutation.isPending && <Loader2 size={14} className="animate-spin"/>}Save and verify</Button></div></form></DialogContent></Dialog>;
+}
+function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block"><span className="block text-xs font-medium mb-2">{label}</span>{children}</label>; }
+function ReviewDialog({ record, onClose, onSave, busy }: { record: Lead | Candidate | null; onClose: () => void; onSave: (input: { id: number; stage: "new" | "reviewing" | "contacted" | "dismissed"; notes: string; listingStatus: "unverified" | "listed" | "not-found"; listingEvidenceUrl?: string }) => void; busy: boolean }) {
+  const [stage, setStage] = useState("new"); const [notes, setNotes] = useState(""); const [listingStatus, setListingStatus] = useState("unverified"); const [listingEvidenceUrl, setEvidenceUrl] = useState("");
+  useEffect(() => { if (record) { setStage(record.stage); setNotes(record.notes ?? ""); setListingStatus(record.listingStatus); setEvidenceUrl(record.listingEvidenceUrl ?? ""); } }, [record]);
+  return <Dialog open={!!record} onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="sm:max-w-xl rounded-2xl max-h-[90vh] overflow-y-auto"><DialogHeader><DialogTitle>{record?.canonicalAddress || record?.title}</DialogTitle><DialogDescription>Review the source before treating a seller signal as an opportunity.</DialogDescription></DialogHeader>{record && <form className="space-y-4" onSubmit={e => { e.preventDefault(); onSave({ id: record.id, stage: stage as "new", notes, listingStatus: listingStatus as "unverified", listingEvidenceUrl: listingStatus === "unverified" ? undefined : listingEvidenceUrl }); }}><div className="text-xs rounded-xl bg-neutral-50 p-4 leading-6"><div>{record.signalReason}</div><div className="mt-2 text-muted-foreground">Published {date(record.publishedAt)} · {record.publicationBasis}</div><div className="text-muted-foreground">{record.publicationEvidence}</div><a href={record.sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 mt-2">Open original source<ArrowUpRight size={12}/></a></div><Field label="Review stage"><Select value={stage} onValueChange={setStage}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{Object.entries(stageLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></Field><Field label="Listing-market check (manual)"><Select value={listingStatus} onValueChange={setListingStatus}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="unverified">Not checked</SelectItem><SelectItem value="listed">Active property listing found</SelectItem><SelectItem value="not-found">No active listing found in my check</SelectItem></SelectContent></Select><a href={listingSearch(record.canonicalAddress || `${record.rawAddress} ${record.suburb}`)} target="_blank" rel="noopener noreferrer" className="inline-flex gap-1 items-center text-xs mt-2">Search property portals<ArrowUpRight size={12}/></a></Field>{listingStatus !== "unverified" && <Field label="Property-provider evidence URL"><Input required type="url" placeholder="https://www.realestate.com.au/… or https://www.domain.com.au/…" value={listingEvidenceUrl} onChange={e => setEvidenceUrl(e.target.value)}/></Field>}<Field label="Private agent notes"><Textarea rows={3} value={notes} maxLength={6000} onChange={e => setNotes(e.target.value)}/></Field><p className="text-[11px] text-muted-foreground">“No listing found” is not proof a property is off-market. Marking Contacted records your own action; this tool does not send anything.</p><div className="flex justify-end gap-2"><Button variant="outline" type="button" onClick={onClose} className="rounded-full">Cancel</Button><Button type="submit" disabled={busy} className="rounded-full">{busy && <Loader2 size={13} className="animate-spin"/>}Save review</Button></div></form>}</DialogContent></Dialog>;
 }

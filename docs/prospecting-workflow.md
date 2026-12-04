@@ -1,52 +1,37 @@
 # Agent Prospecting Workflow
 
-**Status: implementation specification, not a running collector.** The public release includes the dashboard frontend; the earlier private lead-finder implementation is not included.
+This release is a working on-demand tool. It surfaces seller-signal evidence for investigation, not proof that a resident is selling. No messages or marketing are sent.
 
-## Purpose and audiences
+## Use the workspace
 
-The commercial goal is to surface hot, address-confirmed real-estate prospecting opportunities for agents. A garage sale or moving post is a seller signal to review, not proof of intent. Agent-only triage must stay separate from homeowner-facing information, where the combined alert type is **Lifestyle → Garage Sale**.
+Sign in to your private workspace. Click **Find fresh leads** to collect the public GarageSaleFinder Sydney results. The scan saves progress and results; repeated requests reuse a recent scan rather than unnecessarily scraping the source. Results appear only after visible addresses are confirmed. Source history records discovered/processed counts, cache hits, address checks and errors.
 
-## Processing stages
+**Prospecting** shows one property per verified address, exact source keywords and links, the original publication date, a separate event date, your stage and listing-check status. Filters/search operate on stored results. **Candidates** shows hidden/missing addresses, unverified dates, cold entries, known listings, excluded locations and dismissed records. None is counted as an eligible lead.
 
-| Stage | Requirement | Failure outcome |
+**Review property** lets you save private notes and New / Reviewing / Contacted / Dismissed stages. Marking Contacted records your own action; it sends nothing. A manual listing check needs a realestate.com.au, domain.com.au or property.com.au evidence URL. Known active listings are excluded. “No active listing found” is agent-confirmed and is not proof of off-market status.
+
+**Export current leads** downloads all currently eligible leads from your workspace, not candidate records. Dates use DD/MM/YYYY, statuses are consistent, counts match actual rows, multiple source URLs are preserved and spreadsheet-formula input is escaped. The app intentionally uses greyscale styling rather than synthetic HIGH/MED/LOW scores. CSV cannot preserve row colours; apply spreadsheet formatting after import if needed.
+
+## Quality gates
+
+| Gate | Implemented rule | Failure outcome |
 |---|---|---|
-| Collect | Use authorised APIs/feeds first, an available MCP integration next, permitted scraping last. Preserve source ID, URL, original publication time and evidence. | Record source failure; do not invent records. |
-| Normalise | Convert timestamps to ISO 8601; preserve original address text and keyword evidence. | Missing original publication time stays pending. |
-| Resolve address | Confirm a complete street address and locality using source evidence plus an authorised address/geocoding provider. | No confirmed address = candidate only, never a lead. |
-| Check geography | Validate the confirmed location against a defined Greater Sydney eligibility boundary. | Outside Sydney is excluded from the initial campaign. |
-| Enforce freshness | Accept only records published within the rolling 14-day window, evaluated in Australia/Sydney time. Reject future publication timestamps. | Older records become cold; do not reset age when fetched again. |
-| Deduplicate | Match source IDs/URLs and canonical property address; link multiple independent sources to one property. | Preserve evidence, not duplicate rows. |
-| Listing cross-check | Query authorised property sources for active sale listings; capture check time and result. | Failed checks remain unverified; a garage sale does not prove off-market status. |
-| Agent triage | Show exact matched text, signal age, address confidence and listing-check status. Apply a documented priority rule and human review. | No invented priority counts or certainty. |
-| Private export | Export only accepted leads to the user's private CRM or Sheets account, with consistent statuses and DD/MM/YYYY dates. | Do not publish the export to GitHub. |
+| Source date | Original publication time must be verified and within seven elapsed days, inclusive of the exact boundary. Future timestamps are rejected. | Date pending or cold; event/re-scrape dates cannot freshen it. |
+| Visible address | Source must expose a complete street number and street. | Candidate only; approximate map coordinates are not used to reveal numbers. |
+| Address match | Exact number/route/locality match; no partial or ambiguous geocode; rooftop/range-interpolated precision; NSW/Australia, postcode and council required. | Pending, mismatch, unavailable or excluded. |
+| Sydney scope | Eligible Greater Sydney council from the configured allowlist. | Outside-Sydney record excluded. Discovery itself is only CBD + 50 km, first page. |
+| Deduplication | Unique source ID per user; normalised confirmed address groups independent evidence. | One lead/property, not duplicate counts. |
+| Listing review | Known active listings are gated out. Unchecked records visibly require review. | No automatic claim of off-market status. |
+| Intent | Exact source language may show moving, downsizing, clearance or estate-sale activity. | General garage sale remains activity only, not an inferred intention to sell. |
 
-For Facebook, search `garage sale`, `moving`, `everything must go`, `downsizing`, and `deceased estate` separately, using only sources the operator is authorised to access. No public Facebook Groups/Marketplace access is assumed.
+## Authorised manual sources
 
-## Suggested record fields
+Gumtree server access returned HTTP 403 and is not bypassed. Facebook group/Marketplace scraping is not connected. Import only posts you are authorised to access, with original URL, full copied text, suburb, visible address (optional for candidates), original publication timestamp and checked date evidence. The address must occur in the pasted evidence; the server still verifies it. Imported dates are agent-confirmed, not automatically source-verified.
 
-This is a proposed contract; there is no backend database in the current repository.
+Search Facebook keywords separately: `garage sale`, `moving`, `everything must go`, `downsizing`, `deceased estate`. Importing the same URL preserves its first original publication timestamp. The publication date/time form uses your device's local timezone before storing UTC milliseconds.
 
-| Field | Purpose |
-|---|---|
-| `id`, `source`, `sourceRecordId`, `sourceUrl` | Identity and provenance |
-| `publishedAt`, `firstSeenAt`, `lastCheckedAt` | Original age versus collection/check time |
-| `signalType`, `matchedKeywords`, `evidenceExcerpt` | Explain why the record was surfaced |
-| `rawAddress`, `canonicalAddress`, `suburb`, `postcode`, `state` | Original and confirmed address |
-| `latitude`, `longitude`, `addressVerificationStatus`, `verifiedAt` | Verification evidence and location |
-| `listingStatus`, `listingCheckedAt`, `listingSourceUrl` | Listed / not found / unverified; absence is not proof |
-| `status`, `priority`, `priorityReason`, `reviewedBy` | Transparent agent review |
-| `dedupeKey`, `relatedSourceIds` | Avoid repeated collection and duplicate leads |
+## Responsible use and coverage
 
-Recommended workflow statuses: `Address pending`, `Verification pending`, `Ready for review`, `Qualified`, `Listed`, `Cold`, `Excluded`. The agent must approve a priority rubric before automated labels are relied on. Historical “32 leads” and “17 high priority” results are not fixtures, current counts or acceptance evidence for this release.
+Public availability is not consent to marketing or redistribution. Review source terms and applicable privacy/direct-marketing rules. Do not bypass source restrictions or treat deceased-estate language as a vulnerability score. Keep homeowner information separate from agent prospecting; homeowners use **Garage Sale**, not internal lead labels.
 
-## Acceptance tests for future implementation
-
-- A suburb-only post can never enter accepted leads.
-- A 15-day-old post becomes cold even when fetched today.
-- Repeated collection preserves the original publication time and produces one property record.
-- Future or missing publication timestamps cannot silently pass freshness checks.
-- Out-of-Sydney addresses are excluded; ambiguous locations remain pending.
-- Property API failure produces `unverified`, never a confident off-market classification.
-- Export dashboard counts match accepted row data; every row has consistent colour/status formatting and DD/MM/YYYY display dates.
-- Private exports, source cookies and credentials never enter repository history.
-- Contact or marketing actions require an authorised workflow and human review, not an automatic inference from a seller signal.
+No unattended schedule, direct CRM/Sheets connector, licensed property-listing API or exhaustive Sydney collection is enabled. Workspace polling reads saved state and does not rescrape. This release's bounded in-process jobs require a running Node backend; larger deployments should use durable workers and provider-approved access.

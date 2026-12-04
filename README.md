@@ -1,23 +1,38 @@
 # BELeEF Real Estate Prospecting
 
-BELeEF is a real-estate intelligence project intended to help agents discover timely, address-confirmed seller signals across Sydney, NSW. Garage sales, moving sales, downsizing and estate-sale activity can identify opportunities for an agent to investigate—not proof that a homeowner intends to sell.
+A working, on-demand agent workspace for fresh, address-confirmed Sydney seller signals. React 19, TypeScript, Express, tRPC, Drizzle/MySQL and Manus OAuth. The interface follows BELeEF's DM Sans typography, white/black/grey surfaces and wordmark.
 
-The project also includes a homeowner-facing Neighbourhood Intelligence dashboard, designed as a useful local-information touchpoint for the BELeEF app. Homeowners see **Garage Sale**, never internal labels such as “Off-Market Lead”.
+**Release 0.2.0 replaces the historical dashboard prototype with a real backend and live collector.** There are no hard-coded production leads. A signal is a reason to investigate, not proof that someone intends to sell.
 
-> **Release status: frontend prototype + developer handover.** The app in this repository uses a hard-coded historical June 2026 snapshot for one Hurstville address. It does not fetch live data, search addresses, scrape listings, score leads, refresh sources, connect to Google Sheets or contact homeowners. Historical records are not current alerts or actionable leads. Earlier private lead-finder scripts and spreadsheets are not part of this release.
+## What works
 
-## Included
+- On-demand collection from the public [GarageSaleFinder Sydney results](https://www.garagesalefinder.net.au/browse/sydney-city-nsw-2000/50km), with saved scan progress and failure history.
+- Original publication timestamps, a rolling **seven-day** window, and separate sale dates. Re-fetching cannot make an old post fresh.
+- Strict visible-address confirmation through backend Google geocoding: street number, street, suburb, state, postcode and eligible Greater Sydney council.
+- **No address = no lead.** Hidden addresses, ambiguous matches and unverified dates remain candidates. Approximate coordinates are never used to reveal hidden numbers.
+- Private per-user storage, notes and New / Reviewing / Contacted / Dismissed stages.
+- Source-ID deduplication and one property per lead, preserving multiple source links.
+- Authorised Facebook/Gumtree post imports with original-date and visible-address evidence.
+- Explicit candidate rechecks, cached source collection and safe CSV download with DD/MM/YYYY dates and formula-injection protection.
+- Manual property-listing evidence: known active listings are excluded; unchecked properties are explicitly labelled.
 
-- React 19 / TypeScript / Vite dashboard with Tailwind CSS and shadcn/ui components.
-- BELeEF white/black editorial styling with DM Sans and DM Mono.
-- Flat, all-visible alert rows grouped into Safety, Infrastructure, Property, Council, Environment and Lifestyle.
-- Simple filters; no alert accordions, hero priority bar or per-row urgency badges.
-- [Agent prospecting workflow](docs/prospecting-workflow.md), [architecture and implementation status](docs/architecture.md), and [NSW category/source integration reference](docs/neighbourhood-categories.md).
-- [GitHub Actions CI template](docs/github-actions-ci.yml) for type-check and production-build validation (not installed as an active workflow).
+## Source boundaries
+
+| Source or service | Release status |
+|---|---|
+| GarageSaleFinder | Live public HTML collector; first results page, up to 60 records, Sydney CBD + 50 km discovery then council verification. Not exhaustive Sydney coverage. |
+| Google geocoding | Backend confirmation through the configured Manus Maps proxy. |
+| Facebook | Authorised manual import only. No group/Marketplace scraper is connected. Search keywords separately. |
+| Gumtree | Manual import only; automated access returned HTTP 403 and was not bypassed. |
+| Property portals | Agent-entered checks/evidence URLs; no licensed listing API is connected. “Not found” is not proof of off-market status. |
+| Sheets / CRM | CSV download only; no direct connector or automatic outreach. |
+| Scheduled collection | Not enabled. Runs start from the app button, not an unattended schedule. |
+
+The index cache lasts 15 minutes, full details 24 hours (protected-address details two hours), and successful address verification seven days. Repeated requests reuse the active/recent scan. Workspace polling reads stored data; it does not scrape sources.
 
 ## Run locally
 
-Requirements: Node.js 22 LTS and pnpm 10.4.1. Use Corepack if pnpm is not already installed.
+Requirements: Node.js 22 LTS, pnpm 10.4.1, a MySQL-compatible database, configured OAuth, and backend Maps credentials. **This is a full-stack application, not a static GitHub Pages site or zero-configuration demo.** The hosted Manus project already has its own private configuration; none is included here.
 
 ```bash
 git clone https://github.com/caitmelo/beleef-real-estate-prospecting.git
@@ -25,52 +40,35 @@ cd beleef-real-estate-prospecting
 corepack enable
 corepack prepare pnpm@10.4.1 --activate
 pnpm install --frozen-lockfile
+cp .env.example .env
+# Fill the placeholders in .env with your own private deployment configuration.
+pnpm db:push
 pnpm dev
 ```
 
-Open the local URL printed by Vite (normally `http://localhost:3000`). No API keys are needed for the static prototype.
+Open the address printed by the server, normally `http://localhost:3000`, and sign in. An unconfigured deployment shows no private workspace; it does not fall back to fake leads. See [deployment and architecture](docs/architecture.md) for environment requirements and migration notes.
 
 ```bash
-pnpm check       # TypeScript validation
-pnpm build       # Build static frontend + template Node server
-pnpm preview     # Preview the built frontend locally
-pnpm start       # Serve production build through the template server
+pnpm check   # TypeScript
+pnpm test    # Isolated Vitest regression suite; no test inserts in the live database
+pnpm build   # Browser bundle + backend bundle
+pnpm start   # Production Express server
 ```
 
-The static frontend output is `dist/public/`. A static host must rewrite application routes to `index.html`. This release is **not** configured as a GitHub Pages deployment.
+Deploy the backend and `dist/public` together on a persistent Node host with HTTPS, environment secrets and database access. Do not deploy only the static frontend. Source providers and OAuth redirects must be reachable from that host. The in-process collector is suitable for this bounded on-demand release; larger production workloads need a durable worker/queue and provider-approved access.
 
-## Enable GitHub Actions CI
+## Validation
 
-The GitHub connection used for this release cannot write workflow files. To enable CI, an authorised repository maintainer can copy `docs/github-actions-ci.yml` to `.github/workflows/ci.yml` and commit it using an account/token with workflow permissions. Local install, type-check, build and production HTTP smoke checks passed before publication.
+The release's regression suite covers freshness boundaries, future/missing dates, protected addresses, geocoding mismatch/precision, Sydney gates, deduplication, safe CSV, authenticated user scoping, imports, failed-detail retention and simultaneous scan requests. Real source collection, database persistence, cached re-use and CSV row reconciliation were also checked in the private managed workspace. Browser sign-in was not completed during delivery; authenticated browser end-to-end validation remains outstanding.
 
-## Prospecting quality rules
+[GitHub Actions CI template](docs/github-actions-ci.yml) is provided under `docs`, not installed as an active workflow: the current connector cannot push `.github/workflows`. A maintainer with workflow permission can copy it to `.github/workflows/ci.yml`.
 
-1. **Confirmed street address is mandatory.** No address = no lead. Keep incomplete candidates separate from the lead list.
-2. **14-day rolling window.** Use the original source publication time, not a re-scrape timestamp. Older signals are cold.
-3. **Sydney only for the initial prospecting scope.** NSW-wide address routing is a future dashboard target, not implemented coverage.
-4. **Do not re-scrape existing records unnecessarily.** Cache by source ID and URL; retain provenance and verification timestamps.
-5. Search authorised Facebook sources one keyword at a time: `garage sale`, `moving`, `everything must go`, `downsizing`, `deceased estate`.
-6. Cross-check the property against authorised property-listing sources before classifying it as potentially off-market. Failed checks mean “unverified”, not “off-market”.
-7. Use `DD/MM/YYYY` in agent-facing exports. Store machine timestamps as ISO 8601 with an explicit time zone.
-8. A signal requires agent review. Do not infer that the resident is selling, vulnerable or willing to receive marketing.
+## Documentation
 
-## Production work still required
+[Agent workflow](docs/prospecting-workflow.md) · [Architecture and deployment](docs/architecture.md) · [Security and responsible use](SECURITY.md). The earlier [NSW homeowner category reference](docs/neighbourhood-categories.md) is a planning document only, not a connected feed catalogue. Homeowner alerts have a separate three-day freshness rule and are not this release's prospecting UI.
 
-- Restore or implement source adapters, with official APIs/structured feeds preferred; MCP where available; permitted scraping only as a fallback.
-- Confirm provider access, licensing, endpoints, limits and terms. The integration document is a planning reference, not a validated production API catalogue.
-- Implement address verification, Sydney eligibility, freshness enforcement, deduplication, listing cross-checks and transparent lead triage.
-- Add a backend, private storage, authentication and agent/suburb routing before storing personal data.
-- Add authorised Sheets/CRM export and source refresh, with failure/staleness indicators and tests.
-- For the homeowner dashboard, enforce its separate three-day freshness rule and display only relevant future events. An unavailable source must not be rendered as “all clear”.
+## Privacy and licence
 
-See [the implementation handover](docs/architecture.md) for boundaries and recommended build order.
+The public repository contains source code and synthetic unit-test fixtures, never the live prospect database, private notes, lead CSVs, source sessions, sheet identifiers, runtime metadata or credentials. Review provider terms, privacy and direct-marketing requirements before commercial use. No homeowner messages or marketing are sent.
 
-## Privacy and responsible use
-
-No private lead spreadsheet, Facebook session, Google Sheet ID, browser log, environment secret or account credential is included. The checked-in UI snapshot contains historical property/local-information examples, not a downloadable seller prospect list. Do not commit private lead records, personal contact details, exported CRM data or browser sessions.
-
-Public visibility does not grant permission to collect, redistribute or market to people. Review applicable privacy, direct-marketing and platform requirements before production use. Do not bypass login restrictions, CAPTCHAs or source access controls. API credentials belong in a backend secret store, never in `VITE_*` variables.
-
-## Licence
-
-The code is released under the [MIT licence](LICENSE), consistent with the original project's package metadata. BELeEF branding, third-party content, source data and platform rights are not granted by this code licence.
+Code is [MIT-licensed](LICENSE). BELeEF branding, third-party content, source data and platform rights are not granted by that licence. The wordmark is included solely for this BELeEF project; self-hosters can substitute their own brand asset.
