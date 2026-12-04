@@ -2,31 +2,30 @@
 
 ## Current implementation
 
-The available code is a static React dashboard at `client/src/pages/Home.tsx`. `ALERTS` is an in-file historical June 2026 array for one Hurstville property. The refresh/replay button is an animation only; filter controls work against that array. There is no geocoder, address search, collector, scoring engine, scheduled refresh, CRM export, database or app authentication in this public release.
+The agent hot lead list is a running collector, not only a prototype.
+
+- `pnpm dev` starts one process: the API, the Vite UI, a noon `Australia/Sydney` cron, and a startup collection when today has no saved run.
+- Sample mode (`DATA_MODE=demo`, the default) scores a fictional Sydney set so the dashboard, filters, CSV, and manual run work with no keys.
+- Live mode calls the NSW Planning Portal open data feed (no key) and, when keys are set, Domain and PropTrack. Failures are stored on the run. Missing keys do not invent records.
+- Runs are stored in `data/prospect-runs.json` (gitignored). The dashboard reads that store.
+- Gates from the prospecting workflow are enforced in `shared/prospecting.ts`: street address, Greater Sydney, 14 day freshness, dedupe, and no confident listing result when a listing source fails.
+
+The homeowner neighbourhood dashboard remains at `/neighbourhood`. It is still the historical June 2026 Hurstville snapshot. It does not collect leads.
 
 The six homeowner categories are Safety, Infrastructure, Property, Council, Environment and Lifestyle. Alert details, dates and source links remain visible in flat rows. Internal urgency values only power the filter; the hero and rows show no HIGH/MED/LOW badges.
 
 ## Repository layout
 
 ```text
-client/
-  index.html                  # Entry HTML and public font references
-  src/pages/Home.tsx          # Historical dashboard prototype
-  src/index.css               # BELeEF greyscale styling
-  src/components/ui/          # Reusable UI primitives
-server/index.ts               # Template static-file server only
-shared/                       # Template constants
-patches/                      # Existing Wouter dependency patch
-docs/github-actions-ci.yml   # Installable CI template (not active)
-README.md
-LICENSE
-docs/
-  prospecting-workflow.md
-  architecture.md
-  neighbourhood-categories.md
+client/src/pages/Leads.tsx    # Agent hot lead dashboard
+client/src/pages/Home.tsx     # Historical neighbourhood snapshot at /neighbourhood
+server/index.ts               # API, Vite (dev) or static files, and the cron
+server/prospecting/           # Sources, JSON store, runner
+shared/prospecting.ts         # Gates, score, CSV
+docs/github-actions-ci.yml    # Installable CI template (not active until copied)
 ```
 
-`server/` is retained without functional changes. It is not a collector API. Static frontend output is `dist/public/`.
+Static frontend output is still `dist/public/`. The API is served by the same Node process.
 
 ## Public-release changes
 

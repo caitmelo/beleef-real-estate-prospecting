@@ -1,76 +1,142 @@
-# BELeEF Real Estate Prospecting
+# BELeEF hot leads
 
-BELeEF is a real-estate intelligence project intended to help agents discover timely, address-confirmed seller signals across Sydney, NSW. Garage sales, moving sales, downsizing and estate-sale activity can identify opportunities for an agent to investigate—not proof that a homeowner intends to sell.
+A daily prospecting list for BELeEF agents in Sydney, NSW. The job collects seller signals, scores them, stores the run, and shows today's list on a dashboard. You can export CSV and start a run by hand.
 
-The project also includes a homeowner-facing Neighbourhood Intelligence dashboard, designed as a useful local-information touchpoint for the BELeEF app. Homeowners see **Garage Sale**, never internal labels such as “Off-Market Lead”.
+The default mode is a **sample set**. The records are fictional, so you can test the whole flow with no API keys. Nothing in sample mode is a real owner, listing, or sale.
 
-> **Release status: frontend prototype + developer handover.** The app in this repository uses a hard-coded historical June 2026 snapshot for one Hurstville address. It does not fetch live data, search addresses, scrape listings, score leads, refresh sources, connect to Google Sheets or contact homeowners. Historical records are not current alerts or actionable leads. Earlier private lead-finder scripts and spreadsheets are not part of this release.
-
-## Included
-
-- React 19 / TypeScript / Vite dashboard with Tailwind CSS and shadcn/ui components.
-- BELeEF white/black editorial styling with DM Sans and DM Mono.
-- Flat, all-visible alert rows grouped into Safety, Infrastructure, Property, Council, Environment and Lifestyle.
-- Simple filters; no alert accordions, hero priority bar or per-row urgency badges.
-- [Agent prospecting workflow](docs/prospecting-workflow.md), [architecture and implementation status](docs/architecture.md), and [NSW category/source integration reference](docs/neighbourhood-categories.md).
-- [GitHub Actions CI template](docs/github-actions-ci.yml) for type-check and production-build validation (not installed as an active workflow).
+The neighbourhood snapshot is still available at `/neighbourhood`. It is a historical June 2026 view of one Hurstville address. It does not collect leads.
 
 ## Run locally
 
-Requirements: Node.js 22 LTS and pnpm 10.4.1. Use Corepack if pnpm is not already installed.
+Requirements: Node.js 22 and pnpm 10.4.1.
 
 ```bash
-git clone https://github.com/caitmelo/beleef-real-estate-prospecting.git
-cd beleef-real-estate-prospecting
 corepack enable
 corepack prepare pnpm@10.4.1 --activate
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open the local URL printed by Vite (normally `http://localhost:3000`). No API keys are needed for the static prototype.
+Open `http://127.0.0.1:3000/`. The first start writes today's sample run, so the dashboard is filled without a key.
 
 ```bash
-pnpm check       # TypeScript validation
-pnpm build       # Build static frontend + template Node server
-pnpm preview     # Preview the built frontend locally
-pnpm start       # Serve production build through the template server
+pnpm test    # pipeline, sources, and API
+pnpm check   # TypeScript
+pnpm build   # frontend plus the Node server
+pnpm start   # serve the production build (set NODE_ENV via the script)
 ```
 
-The static frontend output is `dist/public/`. A static host must rewrite application routes to `index.html`. This release is **not** configured as a GitHub Pages deployment.
+`pnpm dev` is the one command for local use. It serves the UI and the API, and it arms the scheduler.
 
-## Enable GitHub Actions CI
+## Change the time
 
-The GitHub connection used for this release cannot write workflow files. To enable CI, an authorised repository maintainer can copy `docs/github-actions-ci.yml` to `.github/workflows/ci.yml` and commit it using an account/token with workflow permissions. Local install, type-check, build and production HTTP smoke checks passed before publication.
+The default is **12:00 pm Australia/Sydney**, every day. The cron expression is `0 12 * * *`.
 
-## Prospecting quality rules
+Set a 24 hour clock time:
 
-1. **Confirmed street address is mandatory.** No address = no lead. Keep incomplete candidates separate from the lead list.
-2. **14-day rolling window.** Use the original source publication time, not a re-scrape timestamp. Older signals are cold.
-3. **Sydney only for the initial prospecting scope.** NSW-wide address routing is a future dashboard target, not implemented coverage.
-4. **Do not re-scrape existing records unnecessarily.** Cache by source ID and URL; retain provenance and verification timestamps.
-5. Search authorised Facebook sources one keyword at a time: `garage sale`, `moving`, `everything must go`, `downsizing`, `deceased estate`.
-6. Cross-check the property against authorised property-listing sources before classifying it as potentially off-market. Failed checks mean “unverified”, not “off-market”.
-7. Use `DD/MM/YYYY` in agent-facing exports. Store machine timestamps as ISO 8601 with an explicit time zone.
-8. A signal requires agent review. Do not infer that the resident is selling, vulnerable or willing to receive marketing.
+```bash
+PROSPECT_SCHEDULE_TIME=09:30
+PROSPECT_TIMEZONE=Australia/Sydney
+```
 
-## Production work still required
+That becomes cron `30 9 * * *` in Sydney. Restart `pnpm dev` after you change it.
 
-- Restore or implement source adapters, with official APIs/structured feeds preferred; MCP where available; permitted scraping only as a fallback.
-- Confirm provider access, licensing, endpoints, limits and terms. The integration document is a planning reference, not a validated production API catalogue.
-- Implement address verification, Sydney eligibility, freshness enforcement, deduplication, listing cross-checks and transparent lead triage.
-- Add a backend, private storage, authentication and agent/suburb routing before storing personal data.
-- Add authorised Sheets/CRM export and source refresh, with failure/staleness indicators and tests.
-- For the homeowner dashboard, enforce its separate three-day freshness rule and display only relevant future events. An unavailable source must not be rendered as “all clear”.
+To supply the cron yourself, set `PROSPECT_CRON` (it overrides the clock time):
 
-See [the implementation handover](docs/architecture.md) for boundaries and recommended build order.
+```bash
+PROSPECT_CRON=0 12 * * *
+```
 
-## Privacy and responsible use
+The process has to be running at that time. If you start it later and today has no saved run, it collects once on startup. Set `RUN_ON_START=false` to skip that.
 
-No private lead spreadsheet, Facebook session, Google Sheet ID, browser log, environment secret or account credential is included. The checked-in UI snapshot contains historical property/local-information examples, not a downloadable seller prospect list. Do not commit private lead records, personal contact details, exported CRM data or browser sessions.
+Copy `.env.example` to `.env` if you want these values in a file. `.env` is gitignored. Never commit secrets.
 
-Public visibility does not grant permission to collect, redistribute or market to people. Review applicable privacy, direct-marketing and platform requirements before production use. Do not bypass login restrictions, CAPTCHAs or source access controls. API credentials belong in a backend secret store, never in `VITE_*` variables.
+## Sample mode and live mode
 
-## Licence
+| `DATA_MODE` | What runs |
+|---|---|
+| `demo` (default) | Fictional sample set only. No network calls. |
+| `live` | NSW Planning Portal, plus Domain and PropTrack when their keys are set. |
 
-The code is released under the [MIT licence](LICENSE), consistent with the original project's package metadata. BELeEF branding, third-party content, source data and platform rights are not granted by this code licence.
+Sample mode does not call live sources. Live mode does not fill gaps with sample records. If a source fails or a key is missing, the run records that and continues. It does not invent a lead.
+
+## Data sources
+
+| Source | Real or sample | Key |
+|---|---|---|
+| Sample set | Sample. Fictional Sydney streets and the name Sample Owner. | None. |
+| NSW Planning Portal Online DA | Real public open data. Creative Commons Attribution. Development applications only. No phone, email, or owner name. | None. Set `ENABLE_PLANNING_PORTAL=false` to skip it. Used in live mode. |
+| Domain | Real, only with your own API agreement. Price reductions become leads. Recent sales are context for other leads in that suburb, not a lead for the home that already sold. | `DOMAIN_CLIENT_ID` and `DOMAIN_CLIENT_SECRET` from [developer.domain.com.au](https://developer.domain.com.au/). Scope `api_listings_read`. |
+| PropTrack | Real only if your contract gives a base URL and a listings path. A key on its own does not call an endpoint. | `PROPTRACK_API_KEY`, `PROPTRACK_API_BASE`, `PROPTRACK_LISTINGS_PATH`. |
+
+NSW Valuer General bulk sales files are not included. The free files are non commercial (CC BY NC ND). A commercial PSI licence would be required before that data could be used here, and this repo does not download it.
+
+What live mode will not do:
+
+- It does not scrape sites behind a login.
+- It does not invent owner phone numbers or email addresses.
+- It does not treat a failed listing check as proof a home is off the market.
+- It does not keep a lead that has no street address, sits outside Greater Sydney, or was published more than 14 days ago.
+
+`PROSPECT_SUBURBS` (default `Hurstville,Marrickville,Bondi`) is the Domain search list. Planning Portal results are filtered to an approximate Greater Sydney area.
+
+## What you see
+
+Type a suburb, add more as chips, tick **Include surrounding suburbs** if you want the neighbours, then press **Search**. Each card shows the address, one sentence on why it is hot, a contact when one exists, a call script, and a letterbox note with print and copy.
+
+The noon job still runs in the background. A saved search is reused on the next run so live listing searches follow those suburbs. The screen does not show the schedule or the score.
+
+## How to test
+
+```bash
+pnpm test
+```
+
+The tests check the gates from `docs/prospecting-workflow.md`: a suburb only record is not a lead, a 15 day old signal is cold, a repeat run keeps one property and the original publication time, future or missing times do not pass, addresses outside Sydney are excluded, and a failed listing source stays unverified.
+
+With the server running, open the home page, search for Hurstville, and open the call script and the letterbox note. Tick **Include surrounding suburbs** and search Penshurst to include the Hurstville sample.
+
+To try the real planning feed (this calls the public API):
+
+```bash
+DATA_MODE=live RUN_ON_START=true pnpm dev
+```
+
+Domain and PropTrack stay idle until their env vars are set.
+
+## Privacy and Australian rules
+
+This is not legal advice. Read the current instruments before you use a list to contact anyone.
+
+- **Privacy Act 1988 (Cth)** and the Australian Privacy Principles. Collect only what you need. This app does not store phone numbers or email addresses. A name that looks like a phone number or an email is dropped. Sample names are fictional. Planning Portal records do not include an applicant phone or email, and the applicant is often a consultant rather than the owner.
+- **Spam Act 2003 (Cth).** Do not send commercial email or SMS without consent. This app does not send messages.
+- **Do Not Call Register Act 2006 (Cth).** Check the register before you phone anyone. A signal is not permission to call.
+- A signal needs a person to review it. It is not proof that someone wants to sell, and it is not permission to market to them.
+- Do not commit `.env`, `data/`, exports, or live lead files. Those paths are gitignored.
+
+Public planning data should be attributed to the State Government of NSW and the NSW Department of Planning, Housing and Infrastructure.
+
+## Layout
+
+```text
+shared/prospecting.ts          Gates, score, CSV, schedule helpers
+shared/demoRecords.ts          Fictional sample set
+server/prospecting/            Sources, store, cron, runner
+server/app.ts                  HTTP API
+server/index.ts                UI, API, and scheduler in one process
+client/src/pages/Leads.tsx     Dashboard
+client/src/pages/Sample.tsx    What the sample records are
+client/src/pages/Home.tsx      Neighbourhood snapshot at /neighbourhood
+```
+
+API:
+
+- `GET /api/health`
+- `GET /api/config` (no secrets)
+- `GET /api/runs` and `GET /api/runs/latest`
+- `POST /api/runs` to collect now
+- `GET /api/runs/latest/export.csv`
+
+## Production
+
+Do not point this build at a public production host until storage, access control, and a review of each source agreement are in place. Runs currently sit in a JSON file on disk. On a host with an ephemeral disk, that file is lost on restart. Use a private database before storing anything that is not the sample set.

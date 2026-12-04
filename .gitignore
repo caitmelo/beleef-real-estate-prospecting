@@ -112,6 +112,10 @@ temp/
 client/public/__manus__/version.json
 .project-config.json
 
+# Prospect runs (local only, may contain live addresses)
+data/
+.herenow/
+
 # Public-release privacy exclusions
 .env.*
 !.env.example

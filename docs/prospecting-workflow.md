@@ -1,6 +1,6 @@
 # Agent Prospecting Workflow
 
-**Status: implementation specification, not a running collector.** The public release includes the dashboard frontend; the earlier private lead-finder implementation is not included.
+**Status: the collector now runs.** Sample mode is the default and uses fictional records. Live mode uses the NSW Planning Portal open data feed and optional Domain and PropTrack keys. See the README for setup, the schedule, and which sources are real.
 
 ## Purpose and audiences
 

@@ -336,6 +336,14 @@ export default function Home() {
       <header className="border-b border-border">
         <div className="container py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
+            <a
+              href="/"
+              className="text-xs font-bold tracking-[0.25em] text-foreground uppercase"
+              style={{ fontFamily: "DM Sans, sans-serif" }}
+            >
+              Hot leads
+            </a>
+            <span className="text-border">|</span>
             <span
               className="text-xs font-bold tracking-[0.25em] text-foreground uppercase"
               style={{ fontFamily: "DM Sans, sans-serif" }}
