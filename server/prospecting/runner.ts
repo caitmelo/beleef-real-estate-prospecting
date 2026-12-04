@@ -15,6 +15,7 @@ export interface RunnerDeps {
   now?: () => Date;
   fetchImpl?: typeof fetch;
   createId?: () => string;
+  suburbsForRun?: () => Promise<string[]>;
 }
 
 export function createRunner(
@@ -30,6 +31,8 @@ export function createRunner(
     inFlight = true;
     try {
       const now = (deps.now ?? (() => new Date()))();
+      const suburbs = (await deps.suburbsForRun?.()) ?? deps.config.suburbs;
+      const config = { ...deps.config, suburbs };
       const records = [];
       const contextSales = [];
       const sourceHealth = [];
@@ -37,7 +40,7 @@ export function createRunner(
         try {
           const result = await source.collect({
             now,
-            config: deps.config,
+            config,
             fetchImpl: deps.fetchImpl ?? fetch,
           });
           records.push(...result.records);

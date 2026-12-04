@@ -80,25 +80,11 @@ What live mode will not do:
 
 `PROSPECT_SUBURBS` (default `Hurstville,Marrickville,Bondi`) is the Domain search list. Planning Portal results are filtered to an approximate Greater Sydney area.
 
-## What a lead shows
+## What you see
 
-Address and suburb, a contact only when a source actually published one, why it is hot, a heat score from 0 to 100, source links, and the date found (`DD/MM/YYYY` in Sydney).
+Type a suburb, add more as chips, tick **Include surrounding suburbs** if you want the neighbours, then press **Search**. Each card shows the address, one sentence on why it is hot, a contact when one exists, a call script, and a letterbox note with print and copy.
 
-Signals and weights (each type counts once):
-
-| Signal | Weight |
-|---|---|
-| Listing expired | 36 |
-| Listing withdrawn | 34 |
-| Rental withdrawn | 28 |
-| Price change | 24 |
-| Planning activity | 22 |
-| Nearby sale | 16 |
-| Long ownership | 14 |
-
-70 and above is hot. 40 to 69 is warm. Below 40 is review. A home that is still listed is capped at 40. The status stays **Ready for review** unless the listing source says it is listed.
-
-Filter the dashboard by suburb, minimum score, and signal. **Export CSV** downloads the rows that match the current filters. **Run now** stores another run.
+The noon job still runs in the background. A saved search is reused on the next run so live listing searches follow those suburbs. The screen does not show the schedule or the score.
 
 ## How to test
 
@@ -108,12 +94,7 @@ pnpm test
 
 The tests check the gates from `docs/prospecting-workflow.md`: a suburb only record is not a lead, a 15 day old signal is cold, a repeat run keeps one property and the original publication time, future or missing times do not pass, addresses outside Sydney are excluded, and a failed listing source stays unverified.
 
-With the server running:
-
-1. Open the dashboard and confirm the sample banner and a scored list.
-2. Filter to one suburb, then export CSV and confirm the date column is `DD/MM/YYYY`.
-3. Click **Run now** and confirm a second run appears in the run menu.
-4. Open **Sample set** on a lead to read why that record is fictional.
+With the server running, open the home page, search for Hurstville, and open the call script and the letterbox note. Tick **Include surrounding suburbs** and search Penshurst to include the Hurstville sample.
 
 To try the real planning feed (this calls the public API):
 

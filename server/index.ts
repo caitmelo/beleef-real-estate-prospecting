@@ -8,6 +8,8 @@ import { loadConfig } from "./prospecting/config";
 import { createRunner } from "./prospecting/runner";
 import { startDailySchedule } from "./prospecting/scheduler";
 import { sourcesFor } from "./prospecting/sources";
+import { createFileSearch } from "./prospecting/savedSearch";
+import { expandSuburbs } from "../shared/suburbs";
 import { createFileStore } from "./prospecting/store";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -16,15 +18,24 @@ const __dirname = path.dirname(__filename);
 async function main() {
   const config = loadConfig();
   const store = createFileStore(path.resolve(config.storePath));
+  const search = createFileSearch(
+    path.resolve(path.dirname(config.storePath), "saved-search.json")
+  );
   const run = createRunner({
     store,
     sources: sourcesFor(config),
     config,
+    suburbsForRun: async () => {
+      const saved = await search.get();
+      if (saved.suburbs.length === 0) return config.suburbs;
+      return expandSuburbs(saved.suburbs, saved.includeSurrounding);
+    },
   });
   const app = createApp({
     store,
     run,
     config: config.publicConfig,
+    search,
   });
 
   if (process.env.NODE_ENV === "production") {

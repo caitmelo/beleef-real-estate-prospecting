@@ -6,12 +6,18 @@ import {
   type PublicConfig,
   type RunTrigger,
 } from "../shared/prospecting";
+import {
+  createMemorySearch,
+  normaliseSearch,
+  type SearchStore,
+} from "./prospecting/savedSearch";
 import type { RunStore } from "./prospecting/store";
 
 export interface AppDeps {
   store: RunStore;
   run: (trigger: RunTrigger) => Promise<ProspectRun>;
   config: PublicConfig;
+  search?: SearchStore;
 }
 
 function sendError(res: Response, error: unknown) {
@@ -33,11 +39,30 @@ function queryFilters(req: Request) {
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
+  const search = deps.search ?? createMemorySearch();
   app.disable("x-powered-by");
   app.use(express.json());
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.get("/api/search", async (_req, res, next) => {
+    try {
+      res.json(await search.get());
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.put("/api/search", async (req, res, next) => {
+    try {
+      const saved = normaliseSearch(req.body);
+      await search.save(saved);
+      res.json(saved);
+    } catch (error) {
+      next(error);
+    }
   });
 
   app.get("/api/config", (_req, res) => {
