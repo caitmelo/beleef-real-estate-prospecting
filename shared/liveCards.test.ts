@@ -1,0 +1,17 @@
+import { describe, expect, it } from "vitest";
+import { daScript, daWhy, formatIsoDate, formatSalePrice, saleScript, saleWhy } from "./liveCards";
+
+const dash = /[\u002D\u2010\u2011\u2012\u2013\u2014\u2015]/;
+
+describe("live card sentences", () => {
+  it("uses the real date and price without adding a hyphen", () => {
+    expect(formatIsoDate("2026-11-28")).toBe("28 November 2026");
+    expect(formatSalePrice(1450000)).toBe("$1,450,000");
+    const why = daWhy("28 November 2026", ["Dual occupancy"]);
+    const sale = saleWhy("12 Smith Street, Parramatta NSW 2150", "$1,450,000", "20 November 2026");
+    const lines = [why, sale, daScript("8 Uhrig Road, Lidcombe NSW 2141", why), saleScript("Smith Street", sale)];
+    expect(lines.filter(line => dash.test(line))).toEqual([]);
+    expect(why).toContain("28 November 2026");
+    expect(sale).toContain("$1,450,000");
+  });
+});

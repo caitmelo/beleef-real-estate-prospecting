@@ -2,14 +2,13 @@ import path from "node:path";
 import { createServer } from "node:http";
 import express from "express";
 import { fileURLToPath } from "node:url";
-import { hasRunOnLocalDate } from "../shared/prospecting";
 import { createApp } from "./app";
 import { loadConfig } from "./prospecting/config";
 import { createRunner } from "./prospecting/runner";
 import { startDailySchedule } from "./prospecting/scheduler";
 import { sourcesFor } from "./prospecting/sources";
 import { createFileSearch } from "./prospecting/savedSearch";
-import { expandSuburbs } from "../shared/suburbs";
+import { searchPublicLeads } from "./prospecting/liveSearch";
 import { createFileStore } from "./prospecting/store";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -25,11 +24,6 @@ async function main() {
     store,
     sources: sourcesFor(config),
     config,
-    suburbsForRun: async () => {
-      const saved = await search.get();
-      if (saved.suburbs.length === 0) return config.suburbs;
-      return expandSuburbs(saved.suburbs, saved.includeSurrounding);
-    },
   });
   const app = createApp({
     store,
@@ -69,7 +63,14 @@ async function main() {
   startDailySchedule(config.cron, config.timezone, () => {
     if (scheduled) return;
     scheduled = true;
-    void run("schedule")
+    void (async () => {
+      const saved = await search.get();
+      if (saved.suburbs.length === 0) return;
+      const result = await searchPublicLeads(saved.suburbs, saved.includeSurrounding);
+      console.log(
+        `Noon refresh suburbs=${saved.suburbs.join(",")} cards=${result.cards.length}`
+      );
+    })()
       .catch(error => {
         console.error(
           "Scheduled collection failed.",
@@ -80,13 +81,6 @@ async function main() {
         scheduled = false;
       });
   });
-
-  if (config.runOnStart) {
-    const existing = await store.list();
-    if (!hasRunOnLocalDate(existing, new Date(), config.timezone)) {
-      await run("startup");
-    }
-  }
 }
 
 main().catch(error => {

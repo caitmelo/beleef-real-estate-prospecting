@@ -11,6 +11,7 @@ import {
   normaliseSearch,
   type SearchStore,
 } from "./prospecting/savedSearch";
+import { searchPublicLeads } from "./prospecting/liveSearch";
 import type { RunStore } from "./prospecting/store";
 
 export interface AppDeps {
@@ -45,6 +46,27 @@ export function createApp(deps: AppDeps): Express {
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.get("/api/leads", async (req, res, next) => {
+    try {
+      const raw = typeof req.query.suburbs === "string" ? req.query.suburbs : "";
+      const suburbs = raw
+        .split(",")
+        .map(item => item.trim())
+        .filter(Boolean)
+        .slice(0, 6);
+      if (suburbs.length === 0) {
+        res.status(400).json({ error: "Type a suburb." });
+        return;
+      }
+      const surrounding = req.query.surrounding === "1" || req.query.surrounding === "true";
+      const result = await searchPublicLeads(suburbs, surrounding);
+      await search.save({ suburbs: result.query.length ? result.query : suburbs, includeSurrounding: surrounding });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
   });
 
   app.get("/api/search", async (_req, res, next) => {

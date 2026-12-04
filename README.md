@@ -1,8 +1,13 @@
 # BELeEF hot leads
 
-A daily prospecting list for BELeEF agents in Sydney, NSW. The job collects seller signals, scores them, stores the run, and shows today's list on a dashboard. You can export CSV and start a run by hand.
+A daily prospecting list for BELeEF agents in Sydney, NSW. Search a suburb and the server reads public NSW records. No API key is required.
 
-The default mode is a **sample set**. The records are fictional, so you can test the whole flow with no API keys. Nothing in sample mode is a real owner, listing, or sale.
+Sources:
+
+- NSW Planning Portal Online DA feed. Development applications for the suburb's council, filtered to that suburb.
+- NSW property sales on the public SIX maps valuation service (Valuer General sales: address, price, contract date). The free sales publication is CC BY NC ND, so a commercial PSI licence is required before an agency uses those prices with clients.
+
+The screen does not invent owners, phone numbers, or sales. If a source has nothing for the suburb, it says so.
 
 The neighbourhood snapshot is still available at `/neighbourhood`. It is a historical June 2026 view of one Hurstville address. It does not collect leads.
 
@@ -17,7 +22,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open `http://127.0.0.1:3000/`. The first start writes today's sample run, so the dashboard is filled without a key.
+Open `http://127.0.0.1:3000/`. Type a suburb and press Search. The first search calls the public services and can take a short while.
 
 ```bash
 pnpm test    # pipeline, sources, and API

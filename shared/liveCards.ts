@@ -1,0 +1,116 @@
+/** Cards built only from fields returned by a public source. */
+
+export interface LiveCard {
+  id: string;
+  address: string;
+  suburb: string;
+  why: string;
+  dateLabel: string;
+  sourceName: string;
+  sourceUrl: string;
+  script: string;
+  note: string;
+}
+
+export interface SourceNote {
+  name: string;
+  state: "ok" | "empty" | "error";
+  detail: string;
+}
+
+export interface LiveSearchResult {
+  query: string[];
+  surrounding: string[];
+  cards: LiveCard[];
+  sources: SourceNote[];
+}
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+export function recentMonthLabels(now: Date, count = 3): string[] {
+  const parts = new Intl.DateTimeFormat("en-AU", {
+    timeZone: "Australia/Sydney",
+    month: "numeric",
+    year: "numeric",
+  }).formatToParts(now);
+  const bag = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  let month = Number(bag.month);
+  let year = Number(bag.year);
+  const labels: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    labels.push(`${MONTHS[month - 1]} ${year}`);
+    month -= 1;
+    if (month === 0) {
+      month = 12;
+      year -= 1;
+    }
+  }
+  return labels;
+}
+
+export function formatIsoDate(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim());
+  if (!match) return isoDate.trim();
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!month || month > 12) return isoDate.trim();
+  return `${day} ${MONTHS[month - 1]} ${year}`;
+}
+
+export function formatSalePrice(price: number): string | null {
+  if (!Number.isFinite(price) || price < 10000) return null;
+  return `$${Math.round(price).toLocaleString("en-AU")}`;
+}
+
+export function titleCaseAddress(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\b([a-z])/g, letter => letter.toUpperCase())
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function daWhy(dateLabel: string, kinds: string[]): string {
+  const detail = kinds
+    .map(kind => kind.trim())
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(" and ");
+  const what = detail ? ` for ${detail}` : "";
+  return `A development application was lodged on ${dateLabel}${what}.`;
+}
+
+export function saleWhy(address: string, price: string | null, dateLabel: string): string {
+  const money = price ? ` for ${price}` : "";
+  return `${address} sold${money} on ${dateLabel}.`;
+}
+
+export function daScript(address: string, why: string): string {
+  return `Hello. I am from BELeEF. ${why} The address is ${address}. Would you like a short chat about your plans?`;
+}
+
+export function saleScript(street: string, why: string): string {
+  return `Hello. I am from BELeEF. ${why} I am door knocking ${street} and the adjoining streets. Would you like a short chat about your home?`;
+}
+
+export function daNote(address: string, why: string): string {
+  return `Hello from BELeEF. ${why} The property is ${address}. Your local BELeEF agent can help if you want to talk.`;
+}
+
+export function saleNote(street: string, why: string): string {
+  return `Hello from BELeEF. ${why} This note is for homes on ${street} and the adjoining streets. Your local BELeEF agent can help if you want to talk.`;
+}
