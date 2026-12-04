@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   approvalWhy,
+  composeAddress,
   daScript,
   daWhy,
   formatIsoDate,
@@ -28,5 +29,20 @@ describe("live card sentences", () => {
       probateWhy("Michele Anne Alderton", "Parramatta", "23 November 2026", "Intended Distribution of an Estate"),
     ];
     expect(extra.filter(line => dash.test(line))).toEqual([]);
+    const full = composeAddress({
+      number: "4/44",
+      street: "THOMAS STREET",
+      suburb: "PARRAMATTA",
+      postcode: "2150",
+    });
+    expect(full.precision).toBe("full");
+    expect(full.address).toBe("4/44 Thomas Street, Parramatta NSW 2150");
+    expect(full.addressNote).toBe("");
+    const street = composeAddress({ street: "THOMAS STREET", suburb: "PARRAMATTA", postcode: "2150" });
+    expect(street.precision).toBe("street");
+    expect(street.addressNote).toContain("Street only");
+    const suburb = composeAddress({ suburb: "PARRAMATTA" });
+    expect(suburb.precision).toBe("suburb");
+    expect(suburb.addressNote).toContain("Suburb only");
   });
 });

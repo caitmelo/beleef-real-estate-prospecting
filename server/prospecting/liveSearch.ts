@@ -11,6 +11,7 @@ import {
   saleNote,
   saleScript,
   saleWhy,
+  composeAddress,
   titleCaseAddress,
   type LiveCard,
   type LiveSearchResult,
@@ -115,20 +116,22 @@ export async function searchPublicLeads(
       if (!targetSuburbs.some(suburb => suburb.toLowerCase() === location.suburb.toLowerCase())) continue;
       const dateLabel = formatIsoDate(application.lodged);
       const why = approvalWhy(application.channel, dateLabel, application.kinds);
-      const address = titleCaseAddress(location.address);
-      const id = `${application.feed}:${application.pan}:${address.toLowerCase()}`;
+      const composed = composeAddress(location);
+      const id = `${application.feed}:${application.pan}:${composed.address.toLowerCase()}`;
       if (seen.has(id)) continue;
       seen.add(id);
       cards.push({
         id,
-        address,
+        address: composed.address,
+        precision: composed.precision,
+        addressNote: composed.addressNote,
         suburb: titleCaseAddress(location.suburb),
         why,
         dateLabel,
         sourceName: application.sourceName,
         sourceUrl: PLANNING_LINK,
-        script: daScript(address, why),
-        note: daNote(address, why),
+        script: daScript(composed.address, why),
+        note: daNote(composed.address, why),
       });
     }
   }
@@ -138,23 +141,29 @@ export async function searchPublicLeads(
     for (const row of rows) {
       const price = formatSalePrice(row.price);
       if (!price) continue;
-      const street = titleCaseAddress(row.street);
-      const house = titleCaseAddress(row.house);
-      const address = `${[house, street].filter(Boolean).join(" ")}, ${titleCaseAddress(row.suburb)} NSW ${row.postcode}`;
-      const why = saleWhy(address, price, row.saleDate);
-      const id = `sale:${address.toLowerCase()}:${row.saleDate}:${row.price}`;
+      const composed = composeAddress({
+        number: row.house,
+        street: row.street,
+        suburb: row.suburb,
+        postcode: row.postcode,
+      });
+      const why = saleWhy(composed.address, price, row.saleDate);
+      const id = `sale:${composed.address.toLowerCase()}:${row.saleDate}:${row.price}`;
       if (seen.has(id)) continue;
       seen.add(id);
+      const street = titleCaseAddress(row.street);
       cards.push({
         id,
-        address,
+        address: composed.address,
+        precision: composed.precision,
+        addressNote: composed.addressNote,
         suburb: titleCaseAddress(row.suburb),
         why,
         dateLabel: row.saleDate,
         sourceName: "NSW property sales",
         sourceUrl: SALES_LINK,
-        script: saleScript(street, why),
-        note: saleNote(street, why),
+        script: saleScript(street || composed.address, why),
+        note: saleNote(street || composed.address, why),
       });
     }
   }
@@ -168,13 +177,15 @@ export async function searchPublicLeads(
     cards.push(card);
   }
 
-  const shown = [
-    ...cards.filter(card => card.id.startsWith("da:")).slice(0, 8),
-    ...cards.filter(card => card.id.startsWith("cdc:")).slice(0, 6),
-    ...cards.filter(card => card.id.startsWith("cc:")).slice(0, 6),
-    ...cards.filter(card => card.id.startsWith("sale:")).slice(0, 8),
-    ...cards.filter(card => card.id.startsWith("probate:")).slice(0, 6),
-  ];
+  const rank = { full: 0, street: 1, suburb: 2 };
+  const shown = [...cards]
+    .sort((a, b) => rank[a.precision] - rank[b.precision])
+    .filter((card, index, list) => {
+      const same = list.filter(item => item.precision === card.precision).indexOf(card);
+      if (card.precision === "full") return same < 18;
+      if (card.precision === "street") return same < 6;
+      return same < 4;
+    });
 
   const sources: SourceNote[] = [];
   if (missing.length) {
@@ -333,8 +344,10 @@ function dedupeSales(rows: SaleRow[]): SaleRow[] {
 }
 
 interface PlanningLocation {
-  address: string;
+  number: string;
+  street: string;
   suburb: string;
+  postcode: string;
 }
 
 type ApprovalChannel =
@@ -432,13 +445,29 @@ async function planningPage(
       kinds,
       locations: locations
         .map(location => {
-          const row = location as { FullAddress?: string; Suburb?: string };
+          const row = location as {
+            StreetNumber1?: string;
+            StreetNumber2?: string;
+            StreetName?: string;
+            StreetType?: string;
+            Suburb?: string;
+            Postcode?: string | number;
+          };
+          const clean = (value: unknown) => {
+            const text = String(value ?? "").trim();
+            if (!text || text.toLowerCase() === "null" || text.toLowerCase() === "undefined") return "";
+            return text;
+          };
+          const number = [clean(row.StreetNumber1), clean(row.StreetNumber2)].filter(Boolean).join("-");
+          const street = [clean(row.StreetName), clean(row.StreetType)].filter(Boolean).join(" ");
           return {
-            address: String(row.FullAddress ?? "").trim(),
+            number,
+            street,
             suburb: String(row.Suburb ?? "").trim(),
+            postcode: String(row.Postcode ?? "").trim(),
           };
         })
-        .filter(location => location.address && location.suburb),
+        .filter(location => location.suburb),
     });
   }
   return apps;
@@ -511,10 +540,13 @@ async function fetchProbate(
     const name = rawName.trim();
     const dateLabel = slashDate(rawDate);
     const place = titleCaseAddress(rawSuburb);
+    const composed = composeAddress({ suburb: place });
     const why = probateWhy(name, place, dateLabel, noticeType.trim());
     const card: LiveCard = {
       id: `probate:${noticeId}`,
-      address: `${place} NSW`,
+      address: composed.address,
+      precision: composed.precision,
+      addressNote: composed.addressNote,
       suburb: place,
       why,
       dateLabel,

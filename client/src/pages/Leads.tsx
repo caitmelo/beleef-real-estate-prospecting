@@ -182,7 +182,12 @@ export default function Leads() {
             const showNote = open?.id === card.id && open.panel === "note";
             return (
               <article key={card.id} className="border border-foreground p-5">
-                <h2 className="text-xl font-semibold leading-snug">{card.address}</h2>
+                <h2 className="text-2xl font-semibold leading-tight tracking-tight">{card.address}</h2>
+                {card.addressNote ? (
+                  <p className="mt-2 text-xs uppercase tracking-[0.12em] text-neutral-500">
+                    {card.addressNote}
+                  </p>
+                ) : null}
                 <p className="mt-3 text-base leading-relaxed">{card.why}</p>
                 <p className="mt-2 text-sm text-neutral-600">{card.dateLabel}</p>
                 <a

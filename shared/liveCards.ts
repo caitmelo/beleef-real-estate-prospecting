@@ -1,8 +1,12 @@
 /** Cards built only from fields returned by a public source. */
 
+export type AddressPrecision = "full" | "street" | "suburb";
+
 export interface LiveCard {
   id: string;
   address: string;
+  precision: AddressPrecision;
+  addressNote: string;
   suburb: string;
   why: string;
   dateLabel: string;
@@ -74,6 +78,39 @@ export function formatIsoDate(isoDate: string): string {
 export function formatSalePrice(price: number): string | null {
   if (!Number.isFinite(price) || price < 10000) return null;
   return `$${Math.round(price).toLocaleString("en-AU")}`;
+}
+
+export function composeAddress(input: {
+  number?: string;
+  street?: string;
+  suburb: string;
+  postcode?: string;
+}): { address: string; precision: AddressPrecision; addressNote: string } {
+  const usable = (value?: string) => {
+    const text = (value ?? "").replace(/\s+/g, " ").trim();
+    if (!text || text.toLowerCase() === "null" || text.toLowerCase() === "undefined") return "";
+    return text;
+  };
+  const number = usable(input.number);
+  const street = titleCaseAddress(usable(input.street));
+  const suburb = titleCaseAddress(input.suburb);
+  const postcode = (input.postcode ?? "").trim();
+  const place = postcode ? `${suburb} NSW ${postcode}` : `${suburb} NSW`;
+  if (number && street && suburb && postcode) {
+    return { address: `${number} ${street}, ${place}`, precision: "full", addressNote: "" };
+  }
+  if (street && suburb) {
+    return {
+      address: `${street}, ${place}`,
+      precision: "street",
+      addressNote: "Street only. The source did not publish a house number.",
+    };
+  }
+  return {
+    address: place,
+    precision: "suburb",
+    addressNote: "Suburb only. The source did not publish a street.",
+  };
 }
 
 export function titleCaseAddress(value: string): string {
