@@ -1,7 +1,10 @@
 import {
+  approvalWhy,
   daNote,
   daScript,
-  daWhy,
+  probateNote,
+  probateScript,
+  probateWhy,
   formatIsoDate,
   formatSalePrice,
   recentMonthLabels,
@@ -15,6 +18,10 @@ import {
 } from "../../shared/liveCards";
 
 const PLANNING_URL = "https://api.apps1.nsw.gov.au/eplanning/data/v0/OnlineDA";
+const CDC_URL = "https://api.apps1.nsw.gov.au/eplanning/data/v0/OnlineCDC";
+const CC_URL = "https://api.apps1.nsw.gov.au/eplanning/data/v0/OnlineCC";
+const PROBATE_URL = "https://onlineregistry.lawlink.nsw.gov.au/probate/probate-notice-search.htm";
+const PROBATE_NOTICE = "https://onlineregistry.lawlink.nsw.gov.au/probate/notice?noticeID=";
 const SALES_URL =
   "https://maps.six.nsw.gov.au/arcgis/rest/services/public/Valuation/MapServer/1/query";
 const GEOCODE_URL =
@@ -107,9 +114,9 @@ export async function searchPublicLeads(
     for (const location of application.locations) {
       if (!targetSuburbs.some(suburb => suburb.toLowerCase() === location.suburb.toLowerCase())) continue;
       const dateLabel = formatIsoDate(application.lodged);
-      const why = daWhy(dateLabel, application.kinds);
+      const why = approvalWhy(application.channel, dateLabel, application.kinds);
       const address = titleCaseAddress(location.address);
-      const id = `da:${application.pan}:${address.toLowerCase()}`;
+      const id = `${application.feed}:${application.pan}:${address.toLowerCase()}`;
       if (seen.has(id)) continue;
       seen.add(id);
       cards.push({
@@ -118,7 +125,7 @@ export async function searchPublicLeads(
         suburb: titleCaseAddress(location.suburb),
         why,
         dateLabel,
-        sourceName: "NSW Planning Portal",
+        sourceName: application.sourceName,
         sourceUrl: PLANNING_LINK,
         script: daScript(address, why),
         note: daNote(address, why),
@@ -152,9 +159,21 @@ export async function searchPublicLeads(
     }
   }
 
+  const probateCards = (
+    await Promise.all(known.map(place => fetchProbate(place.suburb, months, fetchImpl)))
+  ).flat();
+  for (const card of probateCards) {
+    if (seen.has(card.id)) continue;
+    seen.add(card.id);
+    cards.push(card);
+  }
+
   const shown = [
-    ...cards.filter(card => card.id.startsWith("da:")).slice(0, 12),
-    ...cards.filter(card => card.id.startsWith("sale:")).slice(0, 12),
+    ...cards.filter(card => card.id.startsWith("da:")).slice(0, 8),
+    ...cards.filter(card => card.id.startsWith("cdc:")).slice(0, 6),
+    ...cards.filter(card => card.id.startsWith("cc:")).slice(0, 6),
+    ...cards.filter(card => card.id.startsWith("sale:")).slice(0, 8),
+    ...cards.filter(card => card.id.startsWith("probate:")).slice(0, 6),
   ];
 
   const sources: SourceNote[] = [];
@@ -172,33 +191,27 @@ export async function searchPublicLeads(
       detail: `Also showing ${surrounding.join(", ")} from the same council.`,
     });
   }
-  const daCount = shown.filter(card => card.id.startsWith("da:")).length;
-  const saleCount = shown.filter(card => card.id.startsWith("sale:")).length;
   sources.push(
-    daCount
-      ? {
-          name: "NSW Planning Portal",
-          state: "ok",
-          detail: `${daCount} ${daCount === 1 ? "application" : "applications"} in this period.`,
-        }
-      : {
-          name: "NSW Planning Portal",
-          state: "empty",
-          detail: "Nothing lodged for these suburbs in the last 3 months.",
-        }
+    countNote(shown, "da:", "NSW Planning Portal", "application", "applications", "Nothing lodged for these suburbs in the last 3 months.")
   );
   sources.push(
-    saleCount
-      ? {
-          name: "NSW property sales",
-          state: "ok",
-          detail: `${saleCount} ${saleCount === 1 ? "sale" : "sales"} in this period.`,
-        }
-      : {
-          name: "NSW property sales",
-          state: "empty",
-          detail: "No priced sale for these suburbs in the last 3 months.",
-        }
+    countNote(shown, "cdc:", "Complying development", "certificate", "certificates", "No complying development certificate for these suburbs in the last 3 months.")
+  );
+  sources.push(
+    countNote(shown, "cc:", "Construction certificates", "certificate", "certificates", "No construction certificate for these suburbs in the last 3 months.")
+  );
+  sources.push(
+    countNote(shown, "sale:", "NSW property sales", "sale", "sales", "No priced sale for these suburbs in the last 3 months.")
+  );
+  sources.push(
+    countNote(shown, "probate:", "NSW probate notices", "notice", "notices", "No probate notice for these suburbs in the last 3 months.")
+  );
+  sources.push(
+    { name: "Gumtree", state: "empty", detail: "Not searched. Their robots file disallows search pages." },
+    { name: "Facebook", state: "empty", detail: "Not searched. Automated collection is not permitted." },
+    { name: "Garage sale sites", state: "empty", detail: "Not searched. The public sites blocked automated access." },
+    { name: "Domain and realestate.com.au", state: "empty", detail: "Not searched. There is no keyless public feed, and scraping is outside their terms." },
+    { name: "Tenancy endings", state: "empty", detail: "No public address list was found." }
   );
 
   const result: LiveSearchResult = {
@@ -324,12 +337,46 @@ interface PlanningLocation {
   suburb: string;
 }
 
+type ApprovalChannel =
+  | "development application"
+  | "complying development certificate"
+  | "construction certificate";
+
 interface PlanningApplication {
+  feed: "da" | "cdc" | "cc";
+  channel: ApprovalChannel;
+  sourceName: string;
   pan: string;
   lodged: string;
   kinds: string[];
   locations: PlanningLocation[];
 }
+
+const PLANNING_FEEDS: {
+  url: string;
+  feed: PlanningApplication["feed"];
+  channel: ApprovalChannel;
+  sourceName: string;
+}[] = [
+  {
+    url: PLANNING_URL,
+    feed: "da",
+    channel: "development application",
+    sourceName: "NSW Planning Portal",
+  },
+  {
+    url: CDC_URL,
+    feed: "cdc",
+    channel: "complying development certificate",
+    sourceName: "Complying development",
+  },
+  {
+    url: CC_URL,
+    feed: "cc",
+    channel: "construction certificate",
+    sourceName: "Construction certificates",
+  },
+];
 
 async function fetchPlanning(
   council: string,
@@ -345,16 +392,21 @@ async function fetchPlanning(
       LodgementDateTo: to,
     },
   });
-  const pages = await Promise.all([1, 2].map(page => planningPage(filters, page, fetchImpl)));
+  const pages = await Promise.all(
+    PLANNING_FEEDS.flatMap(feed =>
+      [1, 2].map(page => planningPage(feed, filters, page, fetchImpl))
+    )
+  );
   return pages.flat();
 }
 
 async function planningPage(
+  feed: (typeof PLANNING_FEEDS)[number],
   filters: string,
   page: number,
   fetchImpl: typeof fetch
 ): Promise<PlanningApplication[]> {
-  const response = await fetchImpl(PLANNING_URL, {
+  const response = await fetchImpl(feed.url, {
     headers: {
       Accept: "application/json",
       PageSize: "100",
@@ -372,6 +424,9 @@ async function planningPage(
       ? item.DevelopmentType.map(entry => String((entry as { DevelopmentType?: string }).DevelopmentType ?? ""))
       : [];
     apps.push({
+      feed: feed.feed,
+      channel: feed.channel,
+      sourceName: feed.sourceName,
       pan: String(item.PlanningPortalApplicationNumber ?? ""),
       lodged: String(item.LodgementDate ?? ""),
       kinds,
@@ -387,6 +442,98 @@ async function planningPage(
     });
   }
   return apps;
+}
+
+function countNote(
+  cards: LiveCard[],
+  prefix: string,
+  name: string,
+  one: string,
+  many: string,
+  empty: string
+): SourceNote {
+  const count = cards.filter(card => card.id.startsWith(prefix)).length;
+  return count
+    ? { name, state: "ok", detail: `${count} ${count === 1 ? one : many} in this period.` }
+    : { name, state: "empty", detail: empty };
+}
+
+async function fetchProbate(
+  suburb: string,
+  months: string[],
+  fetchImpl: typeof fetch
+): Promise<LiveCard[]> {
+  const from = `01/${monthStart(months[months.length - 1] ?? months[0]).slice(5, 7)}/${monthStart(months[months.length - 1] ?? months[0]).slice(0, 4)}`;
+  const toParts = new Intl.DateTimeFormat("en-AU", {
+    timeZone: "Australia/Sydney",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date());
+  const body = new URLSearchParams({
+    form_name: "searchForm",
+    givenName: "",
+    surname: "",
+    suburb,
+    postcode: "",
+    dodfrom: "",
+    dodto: "",
+    noticetype: "",
+    caseYear: "",
+    caseNumber: "",
+    adddatefrom: from,
+    adddateto: toParts,
+    search: "Search",
+  });
+  let html = "";
+  try {
+    const response = await fetchImpl(PROBATE_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "text/html",
+        "User-Agent": "beleef-preview",
+      },
+      body,
+      signal: AbortSignal.timeout(25000),
+    });
+    if (!response.ok) return [];
+    html = await response.text();
+  } catch {
+    return [];
+  }
+  const row =
+    /prepareDialog\((\d+)\);return false;">([^<]+)<\/a>[\s\S]*?<div title='[^']*'\s*>([^<]+)<\/div>[\s\S]*?<td>(\d{2}\/\d{2}\/\d{4})<\/td>[\s\S]*?<div title='([^']*)'/g;
+  const people = new Map<string, LiveCard>();
+  for (const match of html.matchAll(row)) {
+    const [, noticeId, rawName, rawSuburb, rawDate, noticeType] = match;
+    if (rawSuburb.trim().toLowerCase() !== suburb.trim().toLowerCase()) continue;
+    const name = rawName.trim();
+    const dateLabel = slashDate(rawDate);
+    const place = titleCaseAddress(rawSuburb);
+    const why = probateWhy(name, place, dateLabel, noticeType.trim());
+    const card: LiveCard = {
+      id: `probate:${noticeId}`,
+      address: `${place} NSW`,
+      suburb: place,
+      why,
+      dateLabel,
+      sourceName: "NSW probate notices",
+      sourceUrl: `${PROBATE_NOTICE}${noticeId}`,
+      script: probateScript(name, place, dateLabel),
+      note: probateNote(name, place, dateLabel),
+    };
+    const key = name.toLowerCase();
+    const existing = people.get(key);
+    const distribution = /distribution/i.test(noticeType);
+    if (!existing || distribution) people.set(key, card);
+  }
+  return [...people.values()].slice(0, 6);
+}
+
+function slashDate(value: string): string {
+  const [day, month, year] = value.split("/");
+  return formatIsoDate(`${year}-${month}-${day}`);
 }
 
 function monthStart(label: string): string {

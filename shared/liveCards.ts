@@ -84,14 +84,47 @@ export function titleCaseAddress(value: string): string {
     .trim();
 }
 
-export function daWhy(dateLabel: string, kinds: string[]): string {
+export function approvalWhy(
+  channel: "development application" | "complying development certificate" | "construction certificate",
+  dateLabel: string,
+  kinds: string[]
+): string {
   const detail = kinds
     .map(kind => kind.trim())
     .filter(Boolean)
     .slice(0, 2)
     .join(" and ");
   const what = detail ? ` for ${detail}` : "";
+  const blob = kinds.join(" ").toLowerCase();
+  if (channel === "development application" && blob.includes("demolition")) {
+    return `A demolition application was lodged on ${dateLabel}${what}.`;
+  }
+  if (channel === "development application" && blob.includes("subdivision")) {
+    return `A subdivision application was lodged on ${dateLabel}${what}.`;
+  }
+  if (channel === "complying development certificate") {
+    return `A complying development certificate was lodged on ${dateLabel}${what}.`;
+  }
+  if (channel === "construction certificate") {
+    return `A construction certificate was lodged on ${dateLabel}${what}.`;
+  }
   return `A development application was lodged on ${dateLabel}${what}.`;
+}
+
+export function daWhy(dateLabel: string, kinds: string[]): string {
+  return approvalWhy("development application", dateLabel, kinds);
+}
+
+export function probateWhy(name: string, suburb: string, dateLabel: string, noticeType: string): string {
+  return `A probate notice was published on ${dateLabel} for ${name}, late of ${suburb}. The notice is ${noticeType}. No street was published.`;
+}
+
+export function probateScript(name: string, suburb: string, dateLabel: string): string {
+  return `Hello. I am from BELeEF. A public probate notice was published on ${dateLabel} for ${name}, late of ${suburb}. No street was published. If a home from this estate may be sold, would you like a short chat?`;
+}
+
+export function probateNote(name: string, suburb: string, dateLabel: string): string {
+  return `Hello from BELeEF. A public probate notice was published on ${dateLabel} for ${name}, late of ${suburb}. No street was published. If a home from this estate may be sold, your local BELeEF agent can help.`;
 }
 
 export function saleWhy(address: string, price: string | null, dateLabel: string): string {

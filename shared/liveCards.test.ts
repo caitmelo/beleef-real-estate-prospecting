@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { daScript, daWhy, formatIsoDate, formatSalePrice, saleScript, saleWhy } from "./liveCards";
+import {
+  approvalWhy,
+  daScript,
+  daWhy,
+  formatIsoDate,
+  formatSalePrice,
+  probateWhy,
+  saleScript,
+  saleWhy,
+} from "./liveCards";
 
 const dash = /[\u002D\u2010\u2011\u2012\u2013\u2014\u2015]/;
 
@@ -13,5 +22,11 @@ describe("live card sentences", () => {
     expect(lines.filter(line => dash.test(line))).toEqual([]);
     expect(why).toContain("28 November 2026");
     expect(sale).toContain("$1,450,000");
+    const extra = [
+      approvalWhy("complying development certificate", "1 October 2026", ["Demolition"]),
+      approvalWhy("construction certificate", "1 October 2026", ["Subdivision"]),
+      probateWhy("Michele Anne Alderton", "Parramatta", "23 November 2026", "Intended Distribution of an Estate"),
+    ];
+    expect(extra.filter(line => dash.test(line))).toEqual([]);
   });
 });

@@ -4,8 +4,11 @@ A daily prospecting list for BELeEF agents in Sydney, NSW. Search a suburb and t
 
 Sources:
 
-- NSW Planning Portal Online DA feed. Development applications for the suburb's council, filtered to that suburb.
+- NSW Planning Portal development applications, complying development certificates, and construction certificates. Demolition and subdivision are called out in the reason line.
 - NSW property sales on the public SIX maps valuation service (Valuer General sales: address, price, contract date). The free sales publication is CC BY NC ND, so a commercial PSI licence is required before an agency uses those prices with clients.
+- NSW Online Registry probate notices. These publish a name and suburb, not a street. The card says when no street was published.
+
+Gumtree search pages are disallowed by their robots file. Facebook forbids automated collection. Garage sale sites blocked the connection. Domain and realestate.com.au have no keyless public feed. No public address list of tenancy endings was found. Those sources are named on the result, and nothing is invented for them.
 
 The screen does not invent owners, phone numbers, or sales. If a source has nothing for the suburb, it says so.
 
