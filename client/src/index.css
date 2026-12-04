@@ -74,7 +74,7 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-family: 'DM Sans', sans-serif;
+    font-family: "DM Sans", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -158,6 +158,17 @@
 
 .refreshing {
   animation: pulse-ring 0.8s ease-in-out infinite;
+}
+
+.leads-ui {
+  font-family: Inter, sans-serif;
+}
+
+.leads-ui button,
+.leads-ui select,
+.leads-ui input,
+.leads-ui a {
+  font-family: Inter, sans-serif;
 }
 
 /* Mono font for labels */
